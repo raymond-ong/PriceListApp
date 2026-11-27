@@ -303,3 +303,36 @@ Same behaviour as the Supplier, except use Customer related info.
 For the Product (Add Product View, Product Details Page and Product DB Table), I have decided to drop the Units Field. Please make all necessary changes to remove the Units from the UI and DB.
 
 Also, I have decided to add a Notes field for the Product.
+Suggested DB Table columns:
+[product_notes]
+- id (ulid)
+- product_id
+- notes (text)
+- last_modified_date
+- last_modified_user
+
+A Product can have several notes added by different users. A note can be edited by any user.
+Please update the 'last_modified_date' and 'last_modified_user' fields in the DB table.
+Also, please include the Notes Updates/Creation into the Audit Trail table.
+
+In the product details page Read Only mode, please add the Notes above the Variants List.
+Is it possible to just show the latest 3 notes if there are more than 3 notes?
+Show also the last user who modified it along with the date.
+If there are more than 3 notes, add a button that say view all X notes.
+- X is the total number of notes
+- when the button is clicked Show a popup that lists down all notes in a card list.
+
+In the Product Edit Mode, place the Notes list on top of the Variants list also.
+But list all notes here.
+Is it possible to make the whole notes section collapsible? The user may not want to see the notes if there are too many. The user may want to to edit the Variants Info only.
+
+[12] Tab Layout
+I tried running the app in a tablet for the first time. The current layout is not good.
+I would like to support Tablet Layout. For now, let's only support a 10 inch tablet.
+I am OK with how it currently looks in a phone, so please retain the layout behaviour on a phone.
+A. Login Screen
+Right now the controls in the login screen would stretch
+
+
+[13] Settings
+[13A] Wifi discovery
