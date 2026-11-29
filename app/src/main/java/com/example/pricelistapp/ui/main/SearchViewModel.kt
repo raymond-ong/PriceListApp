@@ -54,6 +54,11 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     filterAndSortProducts(query)
                 }
         }
+        viewModelScope.launch {
+            ProductEventBus.events.collect {
+                loadProducts()
+            }
+        }
     }
 
     fun loadProducts() {

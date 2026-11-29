@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -1028,6 +1029,7 @@ fun ProductTabContent(
                                     currentVariants = savedVariants
                                     supplierName = selectedSupplierForEdit?.name ?: "Unknown Supplier"
                                     isEditing = false
+                                    ProductEventBus.notifyProductChanged()
                                     Toast.makeText(context, "Product updated successfully", Toast.LENGTH_SHORT).show()
                                 }
                             }
@@ -1509,6 +1511,7 @@ fun ProductTabContent(
                                 lastModifiedUserId = user.id
                             )
                             productDao.updateProduct(softDeleted)
+                            ProductEventBus.notifyProductChanged()
                             withContext(Dispatchers.Main) {
                                 showDeleteConfirmationDialog = false
                                 Toast.makeText(context, "Product deleted successfully", Toast.LENGTH_SHORT).show()
@@ -1942,6 +1945,9 @@ fun VariantDetailCard(
         }
     }
 
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.screenWidthDp > configuration.screenHeightDp
+
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -1950,7 +1956,7 @@ fun VariantDetailCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(12.dp, 8.dp, 12.dp, 8.dp)
         ) {
             // Variant Name & Unit
             Row(
@@ -1966,82 +1972,151 @@ fun VariantDetailCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 1. Supplier Price Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Supplier Price",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "₱${numberFormat.format(variant.supplierPrice)}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                IconButton(onClick = onShowSupplierHistory) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = "Supplier Price History",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 2. Selling Price Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Selling Price (Default)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "₱${numberFormat.format(variant.sellingPrice)}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left: Supplier Price
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Supplier Price",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "₱${numberFormat.format(variant.supplierPrice)}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        IconButton(onClick = onShowSupplierHistory) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = "Supplier Price History",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    // Right: Default Selling Price
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Selling Price (Default)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "₱${numberFormat.format(variant.sellingPrice)}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+
+                        IconButton(onClick = onShowSellingHistory) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = "Selling Price History",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Portrait mode: dedicated rows
+                // 1. Supplier Price Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Supplier Price",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "₱${numberFormat.format(variant.supplierPrice)}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    IconButton(onClick = onShowSupplierHistory) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = "Supplier Price History",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
 
-                IconButton(onClick = onShowSellingHistory) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = "Selling Price History",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // 2. Selling Price Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Selling Price (Default)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "₱${numberFormat.format(variant.sellingPrice)}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+
+                    IconButton(onClick = onShowSellingHistory) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = "Selling Price History",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
             // 3. Custom Prices Section in Read Only mode
             if (customPricesList.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Custom Prices",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 customPricesList.forEach { (custId, custName, price) ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2071,7 +2146,7 @@ fun VariantDetailCard(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                 }
             }
         }

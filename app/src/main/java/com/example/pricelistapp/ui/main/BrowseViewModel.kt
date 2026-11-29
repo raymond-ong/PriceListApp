@@ -91,6 +91,23 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _customerQuery.debounce(300L).collect { filterCustomers(it) }
         }
+        viewModelScope.launch {
+            ProductEventBus.events.collect {
+                loadAllData()
+                val cat = _selectedCategory.value
+                if (cat != null) {
+                    _drilldownProducts.value = productDao.getProductsByCategoryId(cat.id)
+                }
+                val sup = _selectedSupplier.value
+                if (sup != null) {
+                    _drilldownProducts.value = productDao.getProductsBySupplierId(sup.id)
+                }
+                val cust = _selectedCustomer.value
+                if (cust != null) {
+                    _drilldownProducts.value = productDao.getProductsByCustomerId(cust.id)
+                }
+            }
+        }
     }
 
     fun loadAllData() {

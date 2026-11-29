@@ -322,6 +322,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
 
             ToastHelper.show(getApplication(), "Product saved successfully!", ToastType.SUCCESS)
             clearForm()
+            ProductEventBus.notifyProductChanged()
             return Result.success(Unit)
         } catch (e: Exception) {
             ToastHelper.show(getApplication(), "Failed to save product: ${e.localizedMessage}", ToastType.ERROR)
