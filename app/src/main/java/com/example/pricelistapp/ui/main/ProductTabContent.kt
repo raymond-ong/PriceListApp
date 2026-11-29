@@ -1103,13 +1103,14 @@ fun ProductTabContent(
 
         AlertDialog(
             onDismissRequest = { showSupplierSearchDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Select Supplier") },
             text = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(max = 240.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
@@ -1119,14 +1120,15 @@ fun ProductTabContent(
                             .focusRequester(focusRequester),
                         placeholder = { Text("Fuzzy search suppliers...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
                     )
 
                     if (debouncedQuery.isNotBlank() && displayedSuppliers.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .heightIn(min = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             TextButton(
@@ -1150,20 +1152,20 @@ fun ProductTabContent(
                                     imageVector = Icons.Default.AddCircle,
                                     contentDescription = null,
                                     tint = greenColor,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add \"$debouncedQuery\" to Database?", color = greenColor)
+                                Text("Add \"$debouncedQuery\" to Database?", color = greenColor, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     } else if (displayedSuppliers.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .heightIn(min = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No suppliers found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No suppliers found", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                     } else {
                         if (debouncedQuery.isBlank()) {
@@ -1172,26 +1174,44 @@ fun ProductTabContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f)
+                                .weight(1f, fill = false)
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             displayedSuppliers.forEach { sup ->
-                                OutlinedCard(
+                                Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
                                             selectedSupplierForEdit = sup
                                             showSupplierSearchDialog = false
                                         },
-                                    colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surface
+                                    ),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Text(
-                                        text = sup.name,
-                                        modifier = Modifier.padding(10.dp),
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Store,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = sup.name,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1300,13 +1320,14 @@ fun ProductTabContent(
 
         AlertDialog(
             onDismissRequest = { showCustomerSearchDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Select Customer") },
             text = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(max = 240.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
@@ -1316,14 +1337,15 @@ fun ProductTabContent(
                             .focusRequester(focusRequester),
                         placeholder = { Text("Fuzzy search customers...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
                     )
 
                     if (debouncedQuery.isNotBlank() && displayedCustomers.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .heightIn(min = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             TextButton(
@@ -1355,20 +1377,20 @@ fun ProductTabContent(
                                     imageVector = Icons.Default.AddCircle,
                                     contentDescription = null,
                                     tint = greenColor,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add \"$debouncedQuery\" to Database?", color = greenColor)
+                                Text("Add \"$debouncedQuery\" to Database?", color = greenColor, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     } else if (displayedCustomers.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .heightIn(min = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No customers found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No customers found", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                     } else {
                         if (debouncedQuery.isBlank()) {
@@ -1377,12 +1399,12 @@ fun ProductTabContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f)
+                                .weight(1f, fill = false)
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             displayedCustomers.forEach { cust ->
-                                OutlinedCard(
+                                Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
@@ -1398,14 +1420,32 @@ fun ProductTabContent(
                                             }
                                             showCustomerSearchDialog = false
                                         },
-                                    colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surface
+                                    ),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Text(
-                                        text = cust.name,
-                                        modifier = Modifier.padding(10.dp),
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = cust.name,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                         }
