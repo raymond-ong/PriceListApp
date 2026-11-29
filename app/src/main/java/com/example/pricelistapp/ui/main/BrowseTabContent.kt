@@ -27,6 +27,7 @@ import com.example.pricelistapp.ui.login.UserRole
 fun BrowseTabContent(
     user: User,
     currentRole: UserRole,
+    selectedProduct: ProductWithVariants? = null,
     onProductClick: (ProductWithVariants, String) -> Unit,
     viewModel: BrowseViewModel = viewModel()
 ) {
@@ -79,6 +80,7 @@ fun BrowseTabContent(
                     CategoryProductsDrilldown(
                         category = selectedCategory!!,
                         viewModel = viewModel,
+                        selectedProduct = selectedProduct,
                         onProductClick = { prod -> onProductClick(prod, "Category") },
                         onBack = { viewModel.clearDrilldown() }
                     )
@@ -92,6 +94,7 @@ fun BrowseTabContent(
                         supplier = selectedSupplier!!,
                         viewModel = viewModel,
                         currentRole = currentRole,
+                        selectedProduct = selectedProduct,
                         onProductClick = { prod -> onProductClick(prod, "Supplier") },
                         onBack = { viewModel.clearDrilldown() }
                     )
@@ -105,6 +108,7 @@ fun BrowseTabContent(
                         customer = selectedCustomer!!,
                         viewModel = viewModel,
                         currentRole = currentRole,
+                        selectedProduct = selectedProduct,
                         onProductClick = { prod -> onProductClick(prod, "Customer") },
                         onBack = { viewModel.clearDrilldown() }
                     )
@@ -240,14 +244,23 @@ fun CategoryCard(index: Int, category: CategoryEntity, onClick: () -> Unit) {
 fun CategoryProductsDrilldown(
     category: CategoryEntity,
     viewModel: BrowseViewModel,
+    selectedProduct: ProductWithVariants? = null,
     onProductClick: (ProductWithVariants) -> Unit,
     onBack: () -> Unit
 ) {
     val paginatedProducts by viewModel.paginatedDrilldownProducts.collectAsState()
+    val configuration = LocalConfiguration.current
+    val isTenInchTablet = configuration.smallestScreenWidthDp >= 720
     val currentPage by viewModel.drilldownCurrentPage.collectAsState()
     val totalPages by viewModel.drilldownTotalPages.collectAsState()
     val totalRecords by viewModel.drilldownTotalRecords.collectAsState()
     val listState = rememberLazyListState()
+
+    LaunchedEffect(paginatedProducts, isTenInchTablet) {
+        if (isTenInchTablet && selectedProduct == null && paginatedProducts.isNotEmpty()) {
+            onProductClick(paginatedProducts.first())
+        }
+    }
 
     LaunchedEffect(currentPage) {
         listState.scrollToItem(0)
@@ -303,7 +316,8 @@ fun CategoryProductsDrilldown(
             } else {
                 itemsIndexed(paginatedProducts) { index, item ->
                     val globalIndex = (currentPage - 1) * viewModel.pageSize + index + 1
-                    ProductCard(index = globalIndex, item = item, onClick = { onProductClick(item) })
+                    val isSelected = selectedProduct?.product?.id == item.product.id
+                    ProductCard(index = globalIndex, item = item, isSelected = isSelected, onClick = { onProductClick(item) })
                 }
             }
 
@@ -437,6 +451,7 @@ fun SupplierDetailDrilldown(
     supplier: SupplierEntity,
     viewModel: BrowseViewModel,
     currentRole: UserRole,
+    selectedProduct: ProductWithVariants? = null,
     onProductClick: (ProductWithVariants) -> Unit,
     onBack: () -> Unit
 ) {
@@ -444,10 +459,18 @@ fun SupplierDetailDrilldown(
     var showEditDialog by remember { mutableStateOf(false) }
 
     val paginatedProducts by viewModel.paginatedDrilldownProducts.collectAsState()
+    val configuration = LocalConfiguration.current
+    val isTenInchTablet = configuration.smallestScreenWidthDp >= 720
     val currentPage by viewModel.drilldownCurrentPage.collectAsState()
     val totalPages by viewModel.drilldownTotalPages.collectAsState()
     val totalRecords by viewModel.drilldownTotalRecords.collectAsState()
     val listState = rememberLazyListState()
+
+    LaunchedEffect(paginatedProducts, isTenInchTablet) {
+        if (isTenInchTablet && selectedProduct == null && paginatedProducts.isNotEmpty()) {
+            onProductClick(paginatedProducts.first())
+        }
+    }
 
     LaunchedEffect(currentPage) {
         listState.scrollToItem(0)
@@ -568,7 +591,8 @@ fun SupplierDetailDrilldown(
             } else {
                 itemsIndexed(paginatedProducts) { index, item ->
                     val globalIndex = (currentPage - 1) * viewModel.pageSize + index + 1
-                    ProductCard(index = globalIndex, item = item, onClick = { onProductClick(item) })
+                    val isSelected = selectedProduct?.product?.id == item.product.id
+                    ProductCard(index = globalIndex, item = item, isSelected = isSelected, onClick = { onProductClick(item) })
                 }
             }
 
@@ -778,6 +802,7 @@ fun CustomerDetailDrilldown(
     customer: CustomerEntity,
     viewModel: BrowseViewModel,
     currentRole: UserRole,
+    selectedProduct: ProductWithVariants? = null,
     onProductClick: (ProductWithVariants) -> Unit,
     onBack: () -> Unit
 ) {
@@ -785,10 +810,18 @@ fun CustomerDetailDrilldown(
     var showEditDialog by remember { mutableStateOf(false) }
 
     val paginatedProducts by viewModel.paginatedDrilldownProducts.collectAsState()
+    val configuration = LocalConfiguration.current
+    val isTenInchTablet = configuration.smallestScreenWidthDp >= 720
     val currentPage by viewModel.drilldownCurrentPage.collectAsState()
     val totalPages by viewModel.drilldownTotalPages.collectAsState()
     val totalRecords by viewModel.drilldownTotalRecords.collectAsState()
     val listState = rememberLazyListState()
+
+    LaunchedEffect(paginatedProducts, isTenInchTablet) {
+        if (isTenInchTablet && selectedProduct == null && paginatedProducts.isNotEmpty()) {
+            onProductClick(paginatedProducts.first())
+        }
+    }
 
     LaunchedEffect(currentPage) {
         listState.scrollToItem(0)
@@ -909,7 +942,8 @@ fun CustomerDetailDrilldown(
             } else {
                 itemsIndexed(paginatedProducts) { index, item ->
                     val globalIndex = (currentPage - 1) * viewModel.pageSize + index + 1
-                    ProductCard(index = globalIndex, item = item, onClick = { onProductClick(item) })
+                    val isSelected = selectedProduct?.product?.id == item.product.id
+                    ProductCard(index = globalIndex, item = item, isSelected = isSelected, onClick = { onProductClick(item) })
                 }
             }
 

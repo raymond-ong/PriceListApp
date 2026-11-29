@@ -5,12 +5,14 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -23,11 +25,14 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.pricelistapp.R
 import com.example.pricelistapp.data.local.ProductWithVariants
 import com.example.pricelistapp.data.local.User
@@ -58,6 +63,12 @@ fun MainScreen(
     var productBackLabel by remember { mutableStateOf<String?>("Search") }
     var productBackAction: () -> Unit by remember { mutableStateOf({}) }
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+    val configuration = LocalConfiguration.current
+    val isTenInchTablet = configuration.smallestScreenWidthDp >= 720
+
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -187,50 +198,52 @@ fun MainScreen(
             )
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                MainTab.entries.forEach { tab ->
-                    val isSelected = selectedTab == tab
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.35f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow
-                        ),
-                        label = "iconScale"
-                    )
+            if (!isTenInchTablet) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    MainTab.entries.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.35f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessLow
+                            ),
+                            label = "iconScale"
+                        )
 
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = {
-                            selectedTab = tab
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
-                        icon = {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.title,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .scale(iconScale)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = tab.title,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    )
+                        NavigationBarItem(
+                            selected = isSelected,
+                            onClick = {
+                                selectedTab = tab
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.title,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .scale(iconScale)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -241,58 +254,254 @@ fun MainScreen(
                 .padding(innerPadding),
             color = MaterialTheme.colorScheme.background
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
-            ) {
-                // Tab transition animation (Right to Left / Left to Right)
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        if (targetState.ordinal > initialState.ordinal) {
-                            // Slide in from right, slide out to left
-                            (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { width -> width }) togetherWith
-                                    (fadeOut(animationSpec = tween(300)) + slideOutHorizontally(animationSpec = tween(300)) { width -> -width })
-                        } else {
-                            // Slide in from left, slide out to right
-                            (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { width -> -width }) togetherWith
-                                    (fadeOut(animationSpec = tween(300)) + slideOutHorizontally(animationSpec = tween(300)) { width -> width })
+            if (isTenInchTablet) {
+                // 10-inch Tablet Layout: Navigation Rail on left, Split View (Left: Search/Browse, Right: Product Info)
+                Row(modifier = Modifier.fillMaxSize()) {
+                    NavigationRail(
+                        modifier = Modifier.width(72.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        // Navigation rail items omitting PRODUCT
+                        listOf(MainTab.SEARCH, MainTab.BROWSE, MainTab.ADD, MainTab.SETTINGS).forEach { tab ->
+                            val isSelected = (tab == MainTab.SEARCH || tab == MainTab.BROWSE) && selectedTab == tab
+                            NavigationRailItem(
+                                selected = isSelected,
+                                onClick = {
+                                    when (tab) {
+                                        MainTab.SEARCH, MainTab.BROWSE -> selectedTab = tab
+                                        MainTab.ADD -> showAddDialog = true
+                                        MainTab.SETTINGS -> showSettingsDialog = true
+                                        else -> {}
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.title
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tab.title,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
                         }
-                    },
-                    label = "TabTransition"
-                ) { tab ->
-                    when (tab) {
-                        MainTab.SEARCH -> SearchTabContent(
-                            user = user,
-                            currentRole = currentRole,
-                            onProductClick = { product ->
-                                selectedProduct = product
-                                productBackLabel = "Search"
-                                productBackAction = { selectedTab = MainTab.SEARCH }
-                                selectedTab = MainTab.PRODUCT
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(1.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+
+                    // Split View: Left pane (Search or Browse), Right pane (Product Info)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(0.45f)
+                                .fillMaxHeight()
+                        ) {
+                            when (selectedTab) {
+                                MainTab.SEARCH -> SearchTabContent(
+                                    user = user,
+                                    currentRole = currentRole,
+                                    selectedProduct = selectedProduct,
+                                    onProductClick = { product ->
+                                        selectedProduct = product
+                                    }
+                                )
+                                MainTab.BROWSE -> BrowseTabContent(
+                                    user = user,
+                                    currentRole = currentRole,
+                                    selectedProduct = selectedProduct,
+                                    onProductClick = { product, _ ->
+                                        selectedProduct = product
+                                    }
+                                )
+                                else -> SearchTabContent(
+                                    user = user,
+                                    currentRole = currentRole,
+                                    selectedProduct = selectedProduct,
+                                    onProductClick = { product ->
+                                        selectedProduct = product
+                                    }
+                                )
                             }
+                        }
+
+                        VerticalDivider(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(1.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
                         )
-                        MainTab.BROWSE -> BrowseTabContent(
-                            user = user,
-                            currentRole = currentRole,
-                            onProductClick = { product, backLabel ->
-                                selectedProduct = product
-                                productBackLabel = backLabel
-                                productBackAction = { selectedTab = MainTab.BROWSE }
-                                selectedTab = MainTab.PRODUCT
+
+                        Box(
+                            modifier = Modifier
+                                .weight(0.55f)
+                                .fillMaxHeight()
+                        ) {
+                            ProductTabContent(
+                                user = user,
+                                currentRole = currentRole,
+                                productWithVariants = selectedProduct,
+                                backButtonLabel = null,
+                                onBack = { selectedProduct = null },
+                                onProductDeleted = { selectedProduct = null }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Phone / Small tablet layout (existing behavior)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            if (targetState.ordinal > initialState.ordinal) {
+                                (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { width -> width }) togetherWith
+                                        (fadeOut(animationSpec = tween(300)) + slideOutHorizontally(animationSpec = tween(300)) { width -> -width })
+                            } else {
+                                (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { width -> -width }) togetherWith
+                                        (fadeOut(animationSpec = tween(300)) + slideOutHorizontally(animationSpec = tween(300)) { width -> width })
                             }
+                        },
+                        label = "TabTransition"
+                    ) { tab ->
+                        when (tab) {
+                            MainTab.SEARCH -> SearchTabContent(
+                                user = user,
+                                currentRole = currentRole,
+                                onProductClick = { product ->
+                                    selectedProduct = product
+                                    productBackLabel = "Search"
+                                    productBackAction = { selectedTab = MainTab.SEARCH }
+                                    selectedTab = MainTab.PRODUCT
+                                }
+                            )
+                            MainTab.BROWSE -> BrowseTabContent(
+                                user = user,
+                                currentRole = currentRole,
+                                onProductClick = { product, backLabel ->
+                                    selectedProduct = product
+                                    productBackLabel = backLabel
+                                    productBackAction = { selectedTab = MainTab.BROWSE }
+                                    selectedTab = MainTab.PRODUCT
+                                }
+                            )
+                            MainTab.PRODUCT -> ProductTabContent(
+                                user = user,
+                                currentRole = currentRole,
+                                productWithVariants = selectedProduct,
+                                backButtonLabel = productBackLabel,
+                                onBack = productBackAction,
+                                onProductDeleted = { selectedProduct = null }
+                            )
+                            MainTab.ADD -> AddTabContent(user = user, currentRole = currentRole)
+                            MainTab.SETTINGS -> SettingsTabContent(user = user, currentRole = currentRole)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Dialog popup for Add
+    if (showAddDialog) {
+        Dialog(onDismissRequest = { showAddDialog = false }) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.85f)
+                    .padding(16.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Add Product",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
                         )
-                        MainTab.PRODUCT -> ProductTabContent(
-                            user = user,
-                            currentRole = currentRole,
-                            productWithVariants = selectedProduct,
-                            backButtonLabel = productBackLabel,
-                            onBack = productBackAction,
-                            onProductDeleted = { selectedProduct = null }
+                        IconButton(onClick = { showAddDialog = false }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AddTabContent(user = user, currentRole = currentRole)
+                    }
+                }
+            }
+        }
+    }
+
+    // Dialog popup for Settings
+    if (showSettingsDialog) {
+        Dialog(onDismissRequest = { showSettingsDialog = false }) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight()
+                    .padding(16.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
                         )
-                        MainTab.ADD -> AddTabContent(user = user, currentRole = currentRole)
-                        MainTab.SETTINGS -> SettingsTabContent(user = user, currentRole = currentRole)
+                        IconButton(onClick = { showSettingsDialog = false }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingsTabContent(user = user, currentRole = currentRole)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = { showSettingsDialog = false },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Close")
                     }
                 }
             }

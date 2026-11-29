@@ -89,8 +89,17 @@ fun ProductTabContent(
     val supplierDao = remember { db.supplierDao() }
     val customerDao = remember { db.customerDao() }
 
+    var isEditing by remember { mutableStateOf(false) }
     var currentProduct by remember { mutableStateOf(productWithVariants.product) }
     var currentVariants by remember { mutableStateOf(productWithVariants.variants) }
+
+    LaunchedEffect(productWithVariants) {
+        if (productWithVariants != null) {
+            currentProduct = productWithVariants.product
+            currentVariants = productWithVariants.variants
+            isEditing = false
+        }
+    }
 
     var supplierName by remember { mutableStateOf("Loading supplier...") }
     LaunchedEffect(currentProduct.supplierId) {
@@ -113,7 +122,6 @@ fun ProductTabContent(
         }
     }
 
-    var isEditing by remember { mutableStateOf(false) }
     var editedName by remember { mutableStateOf(currentProduct.name) }
     var editedDescription by remember { mutableStateOf(currentProduct.description ?: "") }
     var selectedSupplierForEdit by remember { mutableStateOf<SupplierEntity?>(null) }
@@ -244,18 +252,13 @@ fun ProductTabContent(
                 contentPadding = PaddingValues(start = 4.dp, top = 8.dp, end = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Product Info Card
+                // Product Info Section (without card outline and smaller padding)
                 item {
-                    OutlinedCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
                             if (isEditing) {
                                 OutlinedTextField(
                                     value = editedName,
@@ -374,7 +377,6 @@ fun ProductTabContent(
                             }
                         }
                     }
-                }
 
                 // Notes Section
                 if (!isEditing) {

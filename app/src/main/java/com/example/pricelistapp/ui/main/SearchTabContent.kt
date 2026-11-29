@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.platform.LocalConfiguration
 import com.example.pricelistapp.data.local.ProductWithVariants
 import com.example.pricelistapp.data.local.User
 import com.example.pricelistapp.ui.login.UserRole
@@ -33,9 +34,12 @@ import java.util.Locale
 fun SearchTabContent(
     user: User,
     currentRole: UserRole,
+    selectedProduct: ProductWithVariants? = null,
     onProductClick: (ProductWithVariants) -> Unit,
     viewModel: SearchViewModel = viewModel()
 ) {
+    val configuration = LocalConfiguration.current
+    val isTenInchTablet = configuration.smallestScreenWidthDp >= 720
     val searchQuery by viewModel.searchQuery.collectAsState()
     val paginatedProducts by viewModel.paginatedProducts.collectAsState()
     val currentPage by viewModel.currentPage.collectAsState()
@@ -43,6 +47,12 @@ fun SearchTabContent(
     val totalRecords by viewModel.totalRecords.collectAsState()
 
     val listState = rememberLazyListState()
+
+    LaunchedEffect(paginatedProducts, isTenInchTablet) {
+        if (isTenInchTablet && selectedProduct == null && paginatedProducts.isNotEmpty()) {
+            onProductClick(paginatedProducts.first())
+        }
+    }
 
     // Automatically scroll to the top of the list whenever the page changes
     LaunchedEffect(currentPage) {
@@ -159,7 +169,8 @@ fun SearchTabContent(
             } else {
                 itemsIndexed(paginatedProducts) { index, item ->
                     val globalIndex = (currentPage - 1) * viewModel.pageSize + index + 1
-                    ProductCard(index = globalIndex, item = item, onClick = { onProductClick(item) })
+                    val isSelected = selectedProduct?.product?.id == item.product.id
+                    ProductCard(index = globalIndex, item = item, isSelected = isSelected, onClick = { onProductClick(item) })
                 }
             }
 
@@ -237,7 +248,7 @@ fun PaginatorBar(
 }
 
 @Composable
-fun ProductCard(index: Int, item: ProductWithVariants, onClick: () -> Unit) {
+fun ProductCard(index: Int, item: ProductWithVariants, isSelected: Boolean = false, onClick: () -> Unit) {
     val product = item.product
     val firstVariant = item.variants.firstOrNull()
     val supplierPrice = firstVariant?.supplierPrice ?: 0.0
@@ -247,8 +258,14 @@ fun ProductCard(index: Int, item: ProductWithVariants, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface
+        ),
+        border = if (isSelected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        }
     ) {
         Box(
             modifier = Modifier
