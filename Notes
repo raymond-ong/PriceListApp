@@ -330,9 +330,60 @@ Is it possible to make the whole notes section collapsible? The user may not wan
 I tried running the app in a tablet for the first time. The current layout is not good.
 I would like to support Tablet Layout. For now, let's only support a 10 inch tablet.
 I am OK with how it currently looks in a phone, so please retain the layout behaviour on a phone.
+For smaller tablets 8 inches and below, I am quite OK if its layouting behaviour is same as the phone behaviour.
 A. Login Screen
-Right now the controls in the login screen would stretch
+Right now the controls in the login screen would stretch to 100% width. Can you put a fixed size on the controls? I want it to have a consistent size (e.g. number of inches) across different devices regardless of orientation. I think adopting the width of a medium/large phone as the fixed width would be OK.
+
+Let's fix the main content layout next time. I just want to settle the login screen first.
+
+B. Main View
+//If the tablet is in portrait mode, I want to retain the bottom navigation bar, but remove the Product Tab.
+//I want 
+
+Let's setup the Main Content View. If the tablet size is 10 inches at least, the portrait and landscape mode shall implement a navigation rail on the leftmost side, and a split view:
+A. Navigation rail that is centered horizontally that takes the place of the bottom navigation bar in phone mode.
+However, please hide the Product Menu for the Navigation Rail because I want the Product View to be the rightmost column.
+B. The left split view shall display the Search or Browse content
+C. The right split view shall display the Product Info of the currently selected card in Search or Browse pane.
+-> Please make sure that the currently selected card from the Search or Browse Card list has a different color highlight to make it easy to distinguish
+
+For the Add and Settings navigation rail menu, since these 2 cannot be associated to either of the split view, please popup a window to show the contents of the Add and Settings Page instead.
 
 
 [13] Settings
 [13A] Wifi discovery
+For the Settings page, I want to implement synchronization tools to allow multiple users to synchronize its data to other users connected to the same LAN Network via P2P.
+If the device role is "master", please fire a background service that will listen to incoming client connections. Please name the service "_bionicpricelist._tcp". You can use the default port.
+
+In the settings page, 
+A. For "master" role only:
+- Add a section entitled "Server Settings"
+- Add an checkbox for toggling on/off listening to the service
+- Below the checkbox, add a small caption or label if the server is listening.
+- Add a green/yellow circle icon depending if the server is listening or not
+- When advertising the service name, please put the label as the username of the current user "e.g. sampleadmin"
+
+B. For "client" role only:
+- Add a section "Client Settings"
+- Add a label describing if the client is connected to which particular server. 
+- Add a button for allowing the user to choose a server. Display a popup when the button is clicked. The popup shows a card list of all available servers. 
+When the user clicks on a server, please send a message to the server to query the server details. 
+Maybe send the request with a json format payload like: {"action":"GET_SERVER_INFO"}
+For now, at the server side, for this query, please respond with a JSON result in the following format: {
+  "action":"GET_SERVER_INFO",
+  "device_info": "John's Galaxy S23 (Samsung - Galaxy S23)"
+}
+On the server side, please try to retrieve the friendly name of the android device and/or manufacturer/model.
+If any of those info are not available (or permission restricted), just return an empty string.
+Close the popup when the client receives the server response successfully, then in the label in the Client Settings section, specify the name of the selected server (from the friendly name of the service). Below it, add a small caption for the device info.
+If the device info cannot be retrieved, show an error message describing the issue and do not close the popup.
+
+I will discuss the Data synchronization specs next time. For now, I just want to test the client/server discovery functions.
+
+[13B]
+For the server, the service listening cannot start without permission.
+You have implemented a label to show that: "Failed to start server: Missing local network permission".
+Can you add a clickable link "Tap here to request permission".
+Clicking the link would redirect the app to Android's Permission Manager to let the user grant the necessary permission.
+
+For the client, I think no need for the app's own popup to list the devices since Android itself also shows its own popup. So when the user chooses a device from Android's popup selector, call the GET_SERVER_INFO action and show an error message in case there is a problem.

@@ -33,6 +33,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import android.net.nsd.NsdServiceInfo
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import kotlinx.coroutines.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
 import com.example.pricelistapp.R
 import com.example.pricelistapp.data.local.ProductWithVariants
 import com.example.pricelistapp.data.local.User
@@ -511,28 +524,329 @@ fun MainScreen(
 
 @Composable
 fun SettingsTabContent(user: User, currentRole: UserRole) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "App configuration and LAN sync options will be displayed here.",
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val syncManager = remember { NetworkSyncManager(context) }
+    val scope = rememberCoroutineScope()
+
+    // Master state
+    var isServerListening by remember { mutableStateOf(false) }
+    var serverStatusMessage by remember { mutableStateOf("Server is not listening") }
+
+    // Client state
+    var connectedServerName by remember { mutableStateOf<String?>(null) }
+    var connectedDeviceInfo by remember { mutableStateOf<String?>(null) }
+    var showServerChooserDialog by remember { mutableStateOf(false) }
+    val discoveredServers = remember { mutableStateListOf<NsdServiceInfo>() }
+    var isConnecting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Clean up server / discovery on dispose
+    DisposableEffect(currentRole) {
+        onDispose {
+            syncManager.stopServer()
+            syncManager.stopDiscovery()
         }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "Settings & Synchronization",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        // General Info
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "Current User: ${user.userName}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Role: ${currentRole.displayName}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        // A. For "master" role only
+        if (currentRole == UserRole.MASTER) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = "Server Settings",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = isServerListening,
+                            onCheckedChange = { checked ->
+                                isServerListening = checked
+                                if (checked) {
+                                    syncManager.startServer(userName = user.userName) { listening, msg ->
+                                        isServerListening = listening
+                                        serverStatusMessage = msg
+                                    }
+                                } else {
+                                    syncManager.stopServer()
+                                    serverStatusMessage = "Server is not listening"
+                                }
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Listen to service (Name: ${user.userName})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(
+                                    color = if (isServerListening) Color(0xFF4CAF50) else Color(0xFFFFEB3B),
+                                    shape = CircleShape
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = serverStatusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (serverStatusMessage.contains("Missing local network permission")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (serverStatusMessage.contains("Missing local network permission")) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val permissionLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.RequestPermission()
+                        ) { isGranted ->
+                            if (isGranted) {
+                                serverStatusMessage = "Server is not listening"
+                            }
+                        }
+                        Text(
+                            text = "Tap here to request permission",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    permissionLauncher.launch("android.permission.ACCESS_LOCAL_NETWORK")
+                                    val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = android.net.Uri.parse("package:${context.packageName}")
+                                    }
+                                    context.startActivity(intent)
+                                }
+                                .padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // B. For "client" role only
+        if (currentRole == UserRole.CLIENT) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = "Client Settings",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (connectedServerName != null) "Connected Server: $connectedServerName" else "Not connected to any server",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!connectedDeviceInfo.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Device Info: $connectedDeviceInfo",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!errorMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = errorMessage ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val clientPermissionLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.RequestPermission()
+                        ) {}
+                        Text(
+                            text = "Tap here to request permission / check app settings",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    clientPermissionLauncher.launch("android.permission.ACCESS_LOCAL_NETWORK")
+                                    val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = android.net.Uri.parse("package:${context.packageName}")
+                                    }
+                                    context.startActivity(intent)
+                                }
+                                .padding(vertical = 4.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            discoveredServers.clear()
+                            showServerChooserDialog = true
+                            errorMessage = null
+                            syncManager.startDiscovery(
+                                onServerFound = { service ->
+                                    if (!discoveredServers.any { it.serviceName == service.serviceName }) {
+                                        discoveredServers.add(service)
+                                    }
+                                },
+                                onServerLost = { service ->
+                                    discoveredServers.removeAll { it.serviceName == service.serviceName }
+                                }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Choose a Server")
+                    }
+                }
+            }
+        }
+    }
+
+    // Server Chooser Dialog Popup for Client (YouTube style device picker)
+    if (showServerChooserDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showServerChooserDialog = false
+                syncManager.stopDiscovery()
+            },
+            title = { Text("Available Servers") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (discoveredServers.isEmpty()) {
+                        Text(
+                            text = "Searching for servers on LAN (_bionicpricelist._tcp)...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 16.dp),
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(discoveredServers) { server ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            isConnecting = true
+                                            errorMessage = null
+                                            scope.launch {
+                                                val result = syncManager.queryServerInfo(server)
+                                                isConnecting = false
+                                                result.onSuccess { (name, info) ->
+                                                    connectedServerName = name
+                                                    connectedDeviceInfo = info
+                                                    showServerChooserDialog = false
+                                                    syncManager.stopDiscovery()
+                                                }.onFailure { err ->
+                                                    errorMessage = err.localizedMessage ?: "Failed to retrieve server info"
+                                                    isConnecting = false
+                                                }
+                                            }
+                                        },
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = server.serviceName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Type: ${server.serviceType}",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isConnecting) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = "Querying server details...",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showServerChooserDialog = false
+                        syncManager.stopDiscovery()
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
