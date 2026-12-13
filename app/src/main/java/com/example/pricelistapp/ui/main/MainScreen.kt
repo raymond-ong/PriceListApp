@@ -636,13 +636,22 @@ fun SettingsTabContent(
     var localChangesSuppliers by remember { mutableStateOf<List<SupplierEntity>>(emptyList()) }
     var isUploadListExpanded by remember { mutableStateOf(true) }
     var localChangesCount by remember { mutableStateOf(0) }
+    val refreshLocalChangesCount: () -> Unit = {
+        scope.launch {
+            val db = AppDatabase.getInstance(context)
+            val prods = db.productDao().getAllProductsRaw().filter { it.localChanges && it.isDeleted == 0 }
+            val custs = db.customerDao().getAllCustomersRaw().filter { it.localChanges && it.isDeleted == 0 }
+            val supps = db.supplierDao().getAllSuppliersRaw().filter { it.localChanges && it.isDeleted == 0 }
+            localChangesCount = prods.size + custs.size + supps.size
+        }
+    }
 
     LaunchedEffect(Unit) {
-        val db = AppDatabase.getInstance(context)
-        val prods = db.productDao().getAllProductsRaw().filter { it.localChanges && it.isDeleted == 0 }
-        val custs = db.customerDao().getAllCustomersRaw().filter { it.localChanges && it.isDeleted == 0 }
-        val supps = db.supplierDao().getAllSuppliersRaw().filter { it.localChanges && it.isDeleted == 0 }
-        localChangesCount = prods.size + custs.size + supps.size
+        refreshLocalChangesCount()
+    }
+
+    LaunchedEffect(uploadConflicts) {
+        refreshLocalChangesCount()
     }
 
     // Close conflict confirmation dialog state
@@ -1435,6 +1444,7 @@ fun SettingsTabContent(
                                             for (s in supps) {
                                                 db.supplierDao().insertSupplier(s.copy(localChanges = false))
                                             }
+                                            refreshLocalChangesCount()
                                             android.widget.Toast.makeText(context, "Upload completed successfully", android.widget.Toast.LENGTH_SHORT).show()
                                             showUploadDialog = false
                                         } else if (result == "OK_WITH_CONFLICTS") {
