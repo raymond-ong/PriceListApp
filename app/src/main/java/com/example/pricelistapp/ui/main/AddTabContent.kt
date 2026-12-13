@@ -47,6 +47,7 @@ fun matchesFuzzy(query: String, text: String): Boolean {
 fun AddTabContent(
     user: User,
     currentRole: UserRole,
+    onSaveSuccess: () -> Unit = {},
     viewModel: AddViewModel = viewModel()
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -417,7 +418,11 @@ fun AddTabContent(
             Button(
                 onClick = {
                     coroutineScope.launch {
-                        viewModel.saveProduct(user.id)
+                        val result = viewModel.saveProduct(user.id)
+                        if (result.isSuccess) {
+                            viewModel.clearForm()
+                            onSaveSuccess()
+                        }
                     }
                 },
                 modifier = Modifier.weight(1f)

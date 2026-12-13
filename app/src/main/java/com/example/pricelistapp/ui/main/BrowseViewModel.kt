@@ -190,16 +190,24 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateSupplier(sup: SupplierEntity) {
         viewModelScope.launch {
-            supplierDao.updateSupplier(sup)
-            _selectedSupplier.value = sup
+            val updated = sup.copy(
+                lastUpdateDate = System.currentTimeMillis(),
+                localChanges = true
+            )
+            supplierDao.updateSupplier(updated)
+            _selectedSupplier.value = updated
             loadAllData()
         }
     }
 
     fun updateCustomer(cust: CustomerEntity) {
         viewModelScope.launch {
-            customerDao.updateCustomer(cust)
-            _selectedCustomer.value = cust
+            val updated = cust.copy(
+                lastUpdateDate = System.currentTimeMillis(),
+                localChanges = true
+            )
+            customerDao.updateCustomer(updated)
+            _selectedCustomer.value = updated
             loadAllData()
         }
     }

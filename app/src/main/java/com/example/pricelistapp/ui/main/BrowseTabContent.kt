@@ -36,36 +36,61 @@ fun BrowseTabContent(
     val selectedSupplier by viewModel.selectedSupplier.collectAsState()
     val selectedCustomer by viewModel.selectedCustomer.collectAsState()
 
-    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    val tabWidth = maxOf(screenWidth / 3, 120.dp)
+    val configuration = LocalConfiguration.current
+    val isTenInchTablet = configuration.smallestScreenWidthDp >= 720
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
-        // Sideways scrollable tab row with equal width tabs
-        ScrollableTabRow(
-            selectedTabIndex = selectedSubTab,
-            edgePadding = 0.dp,
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.primary
-        ) {
-            val tabs = listOf("Category", "Supplier", "Customer")
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedSubTab == index,
-                    onClick = { viewModel.selectSubTab(index) },
-                    modifier = Modifier.width(tabWidth),
-                    text = {
-                        Text(
-                            text = title,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                )
+        if (isTenInchTablet) {
+            TabRow(
+                selectedTabIndex = selectedSubTab,
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.primary
+            ) {
+                val tabs = listOf("Category", "Supplier", "Customer")
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedSubTab == index,
+                        onClick = { viewModel.selectSubTab(index) },
+                        text = {
+                            Text(
+                                text = title,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+        } else {
+            val screenWidth = configuration.screenWidthDp.dp
+            val tabWidth = maxOf(screenWidth / 3, 120.dp)
+            ScrollableTabRow(
+                selectedTabIndex = selectedSubTab,
+                edgePadding = 0.dp,
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.primary
+            ) {
+                val tabs = listOf("Category", "Supplier", "Customer")
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedSubTab == index,
+                        onClick = { viewModel.selectSubTab(index) },
+                        modifier = Modifier.width(tabWidth),
+                        text = {
+                            Text(
+                                text = title,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
             }
         }
 

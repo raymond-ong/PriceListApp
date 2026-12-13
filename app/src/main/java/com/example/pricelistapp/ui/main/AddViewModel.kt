@@ -187,7 +187,11 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
             ToastHelper.show(getApplication(), "Supplier '$trimmed' already exists", ToastType.ERROR)
             return Result.failure(IllegalArgumentException("Supplier '$trimmed' already exists."))
         }
-        val entity = SupplierEntity(name = trimmed)
+        val entity = SupplierEntity(
+            name = trimmed,
+            lastUpdateDate = System.currentTimeMillis(),
+            localChanges = true
+        )
         supplierDao.insertSupplier(entity)
         selectedSupplier = entity
         ToastHelper.show(getApplication(), "Supplier saved successfully", ToastType.SUCCESS)
@@ -205,7 +209,11 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
             ToastHelper.show(getApplication(), "Customer '$trimmed' already exists", ToastType.ERROR)
             return Result.failure(IllegalArgumentException("Customer '$trimmed' already exists."))
         }
-        val entity = CustomerEntity(name = trimmed)
+        val entity = CustomerEntity(
+            name = trimmed,
+            lastUpdateDate = System.currentTimeMillis(),
+            localChanges = true
+        )
         customerDao.insertCustomer(entity)
         ToastHelper.show(getApplication(), "Customer saved successfully", ToastType.SUCCESS)
         return Result.success(entity)
@@ -238,16 +246,18 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
             val userObj = productDao.getUserById(userId)
             val userName = userObj?.userName ?: "Admin"
 
+            val now = System.currentTimeMillis()
             val productEntity = ProductEntity(
                 name = trimmedName,
                 description = description.ifBlank { null },
                 catId = selectedCategory!!.id,
                 supplierId = selectedSupplier?.id ?: "",
-                lastModifiedDate = System.currentTimeMillis()
+                lastModifiedDate = now,
+                lastUpdateDate = now,
+                localChanges = true
             )
             productDao.insertProduct(productEntity)
 
-            val now = System.currentTimeMillis()
             if (initialNotes.isNotBlank()) {
                 val noteEntity = ProductNoteEntity(
                     productId = productEntity.id,

@@ -7,11 +7,14 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import com.example.pricelistapp.data.local.*
 import kotlinx.coroutines.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.PrintWriter
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 
@@ -125,20 +128,43 @@ class NetworkSyncManager(private val context: Context) {
 
     private fun handleClientConnection(socket: Socket) {
         try {
-            socket.soTimeout = 5000
+            socket.soTimeout = 10000
             val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
             val writer = PrintWriter(socket.getOutputStream(), true)
             val requestLine = reader.readLine()
             if (requestLine != null) {
                 val jsonReq = JSONObject(requestLine)
                 val action = jsonReq.optString("action")
-                if (action == "GET_SERVER_INFO") {
-                    val deviceInfo = getDeviceFriendlyInfo()
-                    val jsonResp = JSONObject().apply {
-                        put("action", "GET_SERVER_INFO")
-                        put("device_info", deviceInfo)
+                val db = AppDatabase.getInstance(context)
+
+                when (action) {
+                    "GET_SERVER_INFO" -> {
+                        val deviceInfo = getDeviceFriendlyInfo()
+                        val jsonResp = JSONObject().apply {
+                            put("action", "GET_SERVER_INFO")
+                            put("device_info", deviceInfo)
+                        }
+                        writer.println(jsonResp.toString())
                     }
-                    writer.println(jsonResp.toString())
+                    "DOWNLOAD" -> {
+                        val syncData = runBlocking { serializeDatabase(db) }
+                        val jsonResp = JSONObject().apply {
+                            put("action", "DOWNLOAD")
+                            put("result", syncData)
+                        }
+                        writer.println(jsonResp.toString())
+                    }
+                    "UPLOAD_ALL" -> {
+                        val dataObj = jsonReq.optJSONObject("data") ?: JSONObject()
+                        val conflictResult = runBlocking { processUploadAll(db, dataObj) }
+                        writer.println(conflictResult.toString())
+                    }
+                    "UPLOAD_PRODUCT", "UPLOAD_CUSTOMER", "UPLOAD_SUPPLIER" -> {
+                        val dataObj = jsonReq.optJSONObject("data") ?: JSONObject()
+                        val masterLastUpdateTime = dataObj.optLong("master_last_update_time", 0L)
+                        val uploadRes = runBlocking { processSingleUpload(db, action, dataObj, masterLastUpdateTime) }
+                        writer.println(uploadRes.toString())
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -147,6 +173,318 @@ class NetworkSyncManager(private val context: Context) {
             try {
                 socket.close()
             } catch (_: Exception) {}
+        }
+    }
+
+    private suspend fun serializeDatabase(db: AppDatabase): JSONObject = withContext(Dispatchers.IO) {
+        val products = db.productDao().getAllProductsWithVariantsRaw()
+        val customers = db.customerDao().getAllCustomersRaw()
+        val suppliers = db.supplierDao().getAllSuppliersRaw()
+
+        val productsArray = JSONArray()
+        for (pwv in products) {
+            val pObj = JSONObject().apply {
+                put("id", pwv.product.id)
+                put("name", pwv.product.name)
+                put("description", pwv.product.description ?: JSONObject.NULL)
+                put("catId", pwv.product.catId)
+                put("supplierId", pwv.product.supplierId)
+                put("lastModifiedDate", pwv.product.lastModifiedDate)
+                put("lastUpdateDate", pwv.product.lastUpdateDate)
+                put("isDeleted", pwv.product.isDeleted)
+                put("localChanges", pwv.product.localChanges)
+
+                val variantsArray = JSONArray()
+                for (v in pwv.variants) {
+                    variantsArray.put(JSONObject().apply {
+                        put("id", v.id)
+                        put("productId", v.productId)
+                        put("name", v.name)
+                        put("supplierPrice", v.supplierPrice)
+                        put("sellingPrice", v.sellingPrice)
+                    })
+                }
+                put("variants", variantsArray)
+            }
+            productsArray.put(pObj)
+        }
+
+        val customersArray = JSONArray()
+        for (c in customers) {
+            customersArray.put(JSONObject().apply {
+                put("id", c.id)
+                put("name", c.name)
+                put("address", c.address ?: JSONObject.NULL)
+                put("contactNum", c.contactNum ?: JSONObject.NULL)
+                put("notes", c.notes ?: JSONObject.NULL)
+                put("isDeleted", c.isDeleted)
+                put("lastUpdateDate", c.lastUpdateDate)
+                put("localChanges", c.localChanges)
+            })
+        }
+
+        val suppliersArray = JSONArray()
+        for (s in suppliers) {
+            suppliersArray.put(JSONObject().apply {
+                put("id", s.id)
+                put("name", s.name)
+                put("address", s.address ?: JSONObject.NULL)
+                put("contactNum", s.contactNum ?: JSONObject.NULL)
+                put("notes", s.notes ?: JSONObject.NULL)
+                put("isDeleted", s.isDeleted)
+                put("lastUpdateDate", s.lastUpdateDate)
+                put("localChanges", s.localChanges)
+            })
+        }
+
+        JSONObject().apply {
+            put("products", productsArray)
+            put("customers", customersArray)
+            put("suppliers", suppliersArray)
+        }
+    }
+
+    private suspend fun processUploadAll(db: AppDatabase, dataObj: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val prodDao = db.productDao()
+        val custDao = db.customerDao()
+        val suppDao = db.supplierDao()
+
+        val conflictProducts = JSONArray()
+        val conflictCustomers = JSONArray()
+        val conflictSuppliers = JSONArray()
+
+        // Products
+        val prodsArr = dataObj.optJSONArray("products") ?: JSONArray()
+        for (i in 0 until prodsArr.length()) {
+            val pObj = prodsArr.getJSONObject(i)
+            val id = pObj.getString("id")
+            val existingP = prodDao.getAllProductsRaw().find { it.id == id }
+            if (existingP != null && existingP.localChanges) {
+                // Conflict!
+                val masterPObj = JSONObject().apply {
+                    put("id", existingP.id)
+                    put("name", existingP.name)
+                    put("description", existingP.description ?: JSONObject.NULL)
+                    put("catId", existingP.catId)
+                    put("supplierId", existingP.supplierId)
+                    put("lastModifiedDate", existingP.lastModifiedDate)
+                    put("lastUpdateDate", existingP.lastUpdateDate)
+                    put("isDeleted", existingP.isDeleted)
+                    put("localChanges", existingP.localChanges)
+                }
+                conflictProducts.put(masterPObj)
+            } else {
+                // No conflict, update master DB
+                val entity = ProductEntity(
+                    id = id,
+                    name = pObj.getString("name"),
+                    description = if (pObj.has("description") && !pObj.isNull("description")) pObj.getString("description") else null,
+                    catId = pObj.getString("catId"),
+                    supplierId = pObj.getString("supplierId"),
+                    lastModifiedDate = pObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+                    isDeleted = pObj.optInt("isDeleted", 0),
+                    lastUpdateDate = pObj.optLong("lastUpdateDate", System.currentTimeMillis()),
+                    localChanges = false
+                )
+                prodDao.insertProduct(entity)
+                val variantsArr = pObj.optJSONArray("variants") ?: JSONArray()
+                prodDao.deleteVariantsForProduct(id)
+                for (vIdx in 0 until variantsArr.length()) {
+                    val vObj = variantsArr.getJSONObject(vIdx)
+                    val vEntity = ProductVariantEntity(
+                        id = vObj.getString("id"),
+                        productId = id,
+                        name = vObj.getString("name"),
+                        supplierPrice = vObj.getDouble("supplierPrice"),
+                        sellingPrice = vObj.getDouble("sellingPrice")
+                    )
+                    prodDao.insertVariant(vEntity)
+                }
+            }
+        }
+
+        // Customers
+        val custsArr = dataObj.optJSONArray("customers") ?: JSONArray()
+        for (i in 0 until custsArr.length()) {
+            val cObj = custsArr.getJSONObject(i)
+            val id = cObj.getString("id")
+            val existingC = custsArrRaw(custDao, id) // helper or query
+            if (existingC != null && existingC.localChanges) {
+                val masterCObj = JSONObject().apply {
+                    put("id", existingC.id)
+                    put("name", existingC.name)
+                    put("address", existingC.address ?: JSONObject.NULL)
+                    put("contactNum", existingC.contactNum ?: JSONObject.NULL)
+                    put("notes", existingC.notes ?: JSONObject.NULL)
+                    put("isDeleted", existingC.isDeleted)
+                    put("lastUpdateDate", existingC.lastUpdateDate)
+                    put("localChanges", existingC.localChanges)
+                }
+                conflictCustomers.put(masterCObj)
+            } else {
+                val entity = CustomerEntity(
+                    id = id,
+                    name = cObj.getString("name"),
+                    address = if (cObj.has("address") && !cObj.isNull("address")) cObj.getString("address") else null,
+                    contactNum = if (cObj.has("contactNum") && !cObj.isNull("contactNum")) cObj.getString("contactNum") else null,
+                    notes = if (cObj.has("notes") && !cObj.isNull("notes")) cObj.getString("notes") else null,
+                    isDeleted = cObj.optInt("isDeleted", 0),
+                    lastUpdateDate = cObj.optLong("lastUpdateDate", System.currentTimeMillis()),
+                    localChanges = false
+                )
+                custDao.insertCustomer(entity)
+            }
+        }
+
+        // Suppliers
+        val suppsArr = dataObj.optJSONArray("suppliers") ?: JSONArray()
+        for (i in 0 until suppsArr.length()) {
+            val sObj = suppsArr.getJSONObject(i)
+            val id = sObj.getString("id")
+            val existingS = suppsArrRaw(suppDao, id)
+            if (existingS != null && existingS.localChanges) {
+                val masterSObj = JSONObject().apply {
+                    put("id", existingS.id)
+                    put("name", existingS.name)
+                    put("address", existingS.address ?: JSONObject.NULL)
+                    put("contactNum", existingS.contactNum ?: JSONObject.NULL)
+                    put("notes", existingS.notes ?: JSONObject.NULL)
+                    put("isDeleted", existingS.isDeleted)
+                    put("lastUpdateDate", existingS.lastUpdateDate)
+                    put("localChanges", existingS.localChanges)
+                }
+                conflictSuppliers.put(masterSObj)
+            } else {
+                val entity = SupplierEntity(
+                    id = id,
+                    name = sObj.getString("name"),
+                    address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
+                    contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
+                    notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
+                    isDeleted = sObj.optInt("isDeleted", 0),
+                    lastUpdateDate = sObj.optLong("lastUpdateDate", System.currentTimeMillis()),
+                    localChanges = false
+                )
+                suppDao.insertSupplier(entity)
+            }
+        }
+
+        val hasConflicts = conflictProducts.length() > 0 || conflictCustomers.length() > 0 || conflictSuppliers.length() > 0
+        JSONObject().apply {
+            put("action", "UPLOAD_ALL")
+            put("result", if (hasConflicts) "OK_WITH_CONFLICTS" else "OK")
+            val conflictsObj = JSONObject().apply {
+                put("products", conflictProducts)
+                put("customers", conflictCustomers)
+                put("suppliers", conflictSuppliers)
+            }
+            put("conflicts", conflictsObj)
+        }
+    }
+
+    private suspend fun custsArrRaw(dao: CustomerDao, id: String): CustomerEntity? {
+        return dao.getAllCustomersRaw().find { it.id == id }
+    }
+
+    private suspend fun suppsArrRaw(dao: SupplierDao, id: String): SupplierEntity? {
+        return dao.getAllSuppliersRaw().find { it.id == id }
+    }
+
+    private suspend fun processSingleUpload(db: AppDatabase, action: String, dataObj: JSONObject, masterLastUpdateTime: Long): JSONObject = withContext(Dispatchers.IO) {
+        val id = dataObj.getString("id")
+        val prodDao = db.productDao()
+        val custDao = db.customerDao()
+        val suppDao = db.supplierDao()
+
+        var currentLastUpdate = 0L
+        when (action) {
+            "UPLOAD_PRODUCT" -> {
+                val existing = prodDao.getAllProductsRaw().find { it.id == id }
+                if (existing != null) currentLastUpdate = existing.lastUpdateDate
+            }
+            "UPLOAD_CUSTOMER" -> {
+                val existing = custsArrRaw(custDao, id)
+                if (existing != null) currentLastUpdate = existing.lastUpdateDate
+            }
+            "UPLOAD_SUPPLIER" -> {
+                val existing = suppsArrRaw(suppDao, id)
+                if (existing != null) currentLastUpdate = existing.lastUpdateDate
+            }
+        }
+
+        if (masterLastUpdateTime != 0L && currentLastUpdate != 0L && masterLastUpdateTime != currentLastUpdate) {
+            val entityName = when (action) {
+                "UPLOAD_PRODUCT" -> "product"
+                "UPLOAD_CUSTOMER" -> "customer"
+                else -> "supplier"
+            }
+            return@withContext JSONObject().apply {
+                put("action", action)
+                put("result", "NG")
+                put("error", "Master device has recently updated $entityName. Please Download again")
+            }
+        }
+
+        // Apply update
+        when (action) {
+            "UPLOAD_PRODUCT" -> {
+                val entity = ProductEntity(
+                    id = id,
+                    name = dataObj.getString("name"),
+                    description = if (dataObj.has("description") && !dataObj.isNull("description")) dataObj.getString("description") else null,
+                    catId = dataObj.getString("catId"),
+                    supplierId = dataObj.getString("supplierId"),
+                    lastModifiedDate = dataObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+                    isDeleted = dataObj.optInt("isDeleted", 0),
+                    lastUpdateDate = System.currentTimeMillis(),
+                    localChanges = false
+                )
+                prodDao.insertProduct(entity)
+                val variantsArr = dataObj.optJSONArray("variants") ?: JSONArray()
+                prodDao.deleteVariantsForProduct(id)
+                for (vIdx in 0 until variantsArr.length()) {
+                    val vObj = variantsArr.getJSONObject(vIdx)
+                    val vEntity = ProductVariantEntity(
+                        id = vObj.getString("id"),
+                        productId = id,
+                        name = vObj.getString("name"),
+                        supplierPrice = vObj.getDouble("supplierPrice"),
+                        sellingPrice = vObj.getDouble("sellingPrice")
+                    )
+                    prodDao.insertVariant(vEntity)
+                }
+            }
+            "UPLOAD_CUSTOMER" -> {
+                val entity = CustomerEntity(
+                    id = id,
+                    name = dataObj.getString("name"),
+                    address = if (dataObj.has("address") && !dataObj.isNull("address")) dataObj.getString("address") else null,
+                    contactNum = if (dataObj.has("contactNum") && !dataObj.isNull("contactNum")) dataObj.getString("contactNum") else null,
+                    notes = if (dataObj.has("notes") && !dataObj.isNull("notes")) dataObj.getString("notes") else null,
+                    isDeleted = dataObj.optInt("isDeleted", 0),
+                    lastUpdateDate = System.currentTimeMillis(),
+                    localChanges = false
+                )
+                custDao.insertCustomer(entity)
+            }
+            "UPLOAD_SUPPLIER" -> {
+                val entity = SupplierEntity(
+                    id = id,
+                    name = dataObj.getString("name"),
+                    address = if (dataObj.has("address") && !dataObj.isNull("address")) dataObj.getString("address") else null,
+                    contactNum = if (dataObj.has("contactNum") && !dataObj.isNull("contactNum")) dataObj.getString("contactNum") else null,
+                    notes = if (dataObj.has("notes") && !dataObj.isNull("notes")) dataObj.getString("notes") else null,
+                    isDeleted = dataObj.optInt("isDeleted", 0),
+                    lastUpdateDate = System.currentTimeMillis(),
+                    localChanges = false
+                )
+                suppDao.insertSupplier(entity)
+            }
+        }
+
+        JSONObject().apply {
+            put("action", action)
+            put("result", "OK")
         }
     }
 
@@ -269,6 +607,32 @@ class NetworkSyncManager(private val context: Context) {
         } catch (e: Exception) {
             Log.e("NetworkSyncManager", "Query server info failed", e)
             Result.failure(Exception("Failed to connect or retrieve server info: ${e.localizedMessage}"))
+        }
+    }
+
+    suspend fun sendRequest(serviceInfo: NsdServiceInfo, requestJson: JSONObject): Result<JSONObject> = withContext(Dispatchers.IO) {
+        try {
+            val host = serviceInfo.host
+            val port = serviceInfo.port
+            if (host == null || port <= 0) {
+                return@withContext Result.failure(Exception("Invalid server address or port"))
+            }
+            val socket = Socket(host, port)
+            socket.soTimeout = 15000
+            val writer = PrintWriter(socket.getOutputStream(), true)
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+
+            writer.println(requestJson.toString())
+            val responseLine = reader.readLine()
+            socket.close()
+
+            if (responseLine.isNullOrBlank()) {
+                return@withContext Result.failure(Exception("Empty response from server"))
+            }
+            Result.success(JSONObject(responseLine))
+        } catch (e: Exception) {
+            Log.e("NetworkSyncManager", "Send request failed", e)
+            Result.failure(Exception("Communication error: ${e.localizedMessage}"))
         }
     }
 }

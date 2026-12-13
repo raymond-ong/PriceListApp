@@ -8,8 +8,31 @@ import org.json.JSONArray
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
+object DeterministicUlid {
+    private const val SAMPLE_TIME = 1767225600000L // 2026-01-01 00:00:00 UTC
+
+    fun generate(seed: String): String {
+        val digest = java.security.MessageDigest.getInstance("MD5").digest(seed.toByteArray())
+        val encoding = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+        val sb = StringBuilder(26)
+        var t = SAMPLE_TIME
+        val timeChars = CharArray(10)
+        for (i in 9 downTo 0) {
+            timeChars[i] = encoding[(t % 32).toInt()]
+            t /= 32
+        }
+        sb.append(String(timeChars))
+        for (i in 0 until 16) {
+            val byteVal = digest[i % digest.size].toInt() and 0xFF
+            sb.append(encoding[byteVal % 32])
+        }
+        return sb.toString()
+    }
+}
+
 object SampleDataInitializer {
     private const val TAG = "SampleDataInitializer"
+    private const val SAMPLE_DATE_2026 = 1767225600000L // 2026-01-01 00:00:00 UTC
 
     suspend fun initializeIfNeeded(context: Context, database: AppDatabase) {
         if (!SampleDataConfig.ENABLE_SAMPLE_DATA) {
@@ -36,18 +59,23 @@ object SampleDataInitializer {
 
                 // Ensure a default user exists for price history
                 val defaultUserName = "Sample Admin"
+                val userId = DeterministicUlid.generate("user:$defaultUserName")
                 var user = userDao.findUserByName(defaultUserName)
                 if (user == null) {
-                    user = User(userName = defaultUserName)
+                    user = User(
+                        id = userId,
+                        userName = defaultUserName,
+                        lastLoginDate = SAMPLE_DATE_2026,
+                        isDeleted = false
+                    )
                     userDao.insertUser(user)
                 }
-                val userId = user.id
 
                 val categoryMap = mutableMapOf<String, String>() // name -> id
                 val supplierMap = mutableMapOf<String, String>() // name -> id
                 val customerMap = mutableMapOf<String, String>() // name -> id
 
-                val now = System.currentTimeMillis()
+                val now = SAMPLE_DATE_2026
 
                 for (i in 0 until jsonArray.length()) {
                     val item = jsonArray.getJSONObject(i)
@@ -63,50 +91,50 @@ object SampleDataInitializer {
                     // 1. Category
                     var catId = categoryMap[categoryName]
                     if (catId == null) {
-                        var cat = categoryDao.findCategoryByName(categoryName)
-                        if (cat == null) {
-                            cat = CategoryEntity(
-                                name = categoryName,
-                                description = "Category for $categoryName"
-                            )
-                            try {
-                                categoryDao.insertCategory(cat)
-                            } catch (e: Exception) {
-                                cat = categoryDao.findCategoryByName(categoryName) ?: cat
-                            }
-                        }
-                        catId = cat.id
+                        catId = DeterministicUlid.generate("category:$categoryName")
+                        val catEntity = CategoryEntity(
+                            id = catId,
+                            name = categoryName,
+                            description = "Category for $categoryName"
+                        )
+                        try {
+                            categoryDao.insertCategory(catEntity)
+                        } catch (_: Exception) {}
                         categoryMap[categoryName] = catId
                     }
 
                     // 2. Supplier
                     var supplierId = supplierMap[supplierName]
                     if (supplierId == null) {
-                        var sup = supplierDao.findSupplierByName(supplierName)
-                        if (sup == null) {
-                            sup = SupplierEntity(
-                                name = supplierName,
-                                address = null,
-                                contactNum = null,
-                                notes = null
-                            )
-                            try {
-                                supplierDao.insertSupplier(sup)
-                            } catch (e: Exception) {
-                                sup = supplierDao.findSupplierByName(supplierName) ?: sup
-                            }
-                        }
-                        supplierId = sup.id
+                        supplierId = DeterministicUlid.generate("supplier:$supplierName")
+                        val supEntity = SupplierEntity(
+                            id = supplierId,
+                            name = supplierName,
+                            address = null,
+                            contactNum = null,
+                            notes = null,
+                            isDeleted = 0,
+                            lastUpdateDate = now,
+                            localChanges = false
+                        )
+                        try {
+                            supplierDao.insertSupplier(supEntity)
+                        } catch (_: Exception) {}
                         supplierMap[supplierName] = supplierId
                     }
 
                     // 3. Product
+                    val productId = DeterministicUlid.generate("product:$categoryName:$productName:$supplierName")
                     val productEntity = ProductEntity(
+                        id = productId,
                         name = productName,
                         description = productDesc.ifEmpty { null },
                         catId = catId,
                         supplierId = supplierId,
-                        lastModifiedDate = now
+                        lastModifiedDate = now,
+                        isDeleted = 0,
+                        lastUpdateDate = now,
+                        localChanges = false
                     )
                     productDao.insertProduct(productEntity)
 
@@ -121,8 +149,10 @@ object SampleDataInitializer {
 
                             if (variantName.isEmpty()) continue
 
+                            val variantId = DeterministicUlid.generate("variant:$productId:$variantName")
                             val variantEntity = ProductVariantEntity(
-                                productId = productEntity.id,
+                                id = variantId,
+                                productId = productId,
                                 name = variantName,
                                 supplierPrice = supplierPrice,
                                 sellingPrice = sellingPrice
@@ -131,18 +161,20 @@ object SampleDataInitializer {
 
                             // Supplier Price Hist
                             val supHist = SupplierPriceHistEntity(
+                                id = DeterministicUlid.generate("suphist:$variantId:$now"),
                                 userId = userId,
                                 date = now,
-                                variantId = variantEntity.id,
+                                variantId = variantId,
                                 price = supplierPrice
                             )
                             productDao.insertSupplierPriceHist(supHist)
 
                             // Default Selling Price Hist
                             val defaultCustHist = CustomerPriceHistEntity(
+                                id = DeterministicUlid.generate("custhist:default:$variantId:$now"),
                                 userId = userId,
                                 date = now,
-                                variantId = variantEntity.id,
+                                variantId = variantId,
                                 customerId = null,
                                 isDeleted = 0,
                                 isDefaultPrice = 1,
@@ -160,28 +192,28 @@ object SampleDataInitializer {
                                     if (customerName.isNotEmpty()) {
                                         var custId = customerMap[customerName]
                                         if (custId == null) {
-                                            var cust = customerDao.findCustomerByName(customerName)
-                                            if (cust == null) {
-                                                cust = CustomerEntity(
-                                                    name = customerName,
-                                                    address = null,
-                                                    contactNum = null,
-                                                    notes = null
-                                                )
-                                                try {
-                                                    customerDao.insertCustomer(cust)
-                                                } catch (e: Exception) {
-                                                    cust = customerDao.findCustomerByName(customerName) ?: cust
-                                                }
-                                            }
-                                            custId = cust.id
+                                            custId = DeterministicUlid.generate("customer:$customerName")
+                                            val custEntity = CustomerEntity(
+                                                id = custId,
+                                                name = customerName,
+                                                address = null,
+                                                contactNum = null,
+                                                notes = null,
+                                                isDeleted = 0,
+                                                lastUpdateDate = now,
+                                                localChanges = false
+                                            )
+                                            try {
+                                                customerDao.insertCustomer(custEntity)
+                                            } catch (_: Exception) {}
                                             customerMap[customerName] = custId
                                         }
 
                                         val custHist = CustomerPriceHistEntity(
+                                            id = DeterministicUlid.generate("custhist:$custId:$variantId:$now"),
                                             userId = userId,
                                             date = now,
-                                            variantId = variantEntity.id,
+                                            variantId = variantId,
                                             customerId = custId,
                                             isDeleted = 0,
                                             isDefaultPrice = 0,
@@ -194,7 +226,7 @@ object SampleDataInitializer {
                         }
                     }
                 }
-                Log.d(TAG, "Sample data loaded successfully.")
+                Log.d(TAG, "Sample data loaded successfully with fixed date 2026-01-01.")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load sample data", e)
             }

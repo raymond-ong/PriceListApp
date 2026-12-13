@@ -32,6 +32,16 @@ interface ProductDao {
     suspend fun getAllProductsWithVariants(): List<ProductWithVariants>
 
     @Transaction
+    @Query("SELECT * FROM product")
+    suspend fun getAllProductsWithVariantsRaw(): List<ProductWithVariants>
+
+    @Query("SELECT * FROM product")
+    suspend fun getAllProductsRaw(): List<ProductEntity>
+
+    @Query("SELECT * FROM product_variant")
+    suspend fun getAllVariantsRaw(): List<ProductVariantEntity>
+
+    @Transaction
     @Query("SELECT * FROM product WHERE cat_id = :catId AND is_deleted = 0")
     suspend fun getProductsByCategoryId(catId: String): List<ProductWithVariants>
 

@@ -957,6 +957,8 @@ fun ProductTabContent(
                                     description = editedDescription.trim().ifEmpty { null },
                                     supplierId = selectedSupplierForEdit!!.id,
                                     lastModifiedDate = now,
+                                    lastUpdateDate = now,
+                                    localChanges = true,
                                     lastModifiedUserId = user.id
                                 )
                                 productDao.updateProduct(updatedProduct)
@@ -1548,6 +1550,8 @@ fun ProductTabContent(
                             val softDeleted = currentProduct.copy(
                                 isDeleted = 1,
                                 lastModifiedDate = now,
+                                lastUpdateDate = now,
+                                localChanges = true,
                                 lastModifiedUserId = user.id
                             )
                             productDao.updateProduct(softDeleted)

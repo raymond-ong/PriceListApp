@@ -47,9 +47,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import com.example.pricelistapp.R
-import com.example.pricelistapp.data.local.ProductWithVariants
-import com.example.pricelistapp.data.local.User
+import com.example.pricelistapp.data.local.*
 import com.example.pricelistapp.ui.login.UserRole
+import org.json.JSONObject
+import org.json.JSONArray
 
 enum class MainTab(
     val title: String,
@@ -70,6 +71,18 @@ fun MainScreen(
     onRoleChange: (UserRole) -> Unit,
     onLogout: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val syncManager = remember { NetworkSyncManager(context) }
+
+    // Master state hoisted
+    var isServerListening by remember { mutableStateOf(false) }
+    var serverStatusMessage by remember { mutableStateOf("Server is not listening") }
+
+    // Client state hoisted
+    var connectedServerName by remember { mutableStateOf<String?>(null) }
+    var connectedDeviceInfo by remember { mutableStateOf<String?>(null) }
+    var connectedServiceInfo by remember { mutableStateOf<NsdServiceInfo?>(null) }
+
     var menuExpanded by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(MainTab.SEARCH) }
     var selectedProduct by remember { mutableStateOf<ProductWithVariants?>(null) }
@@ -82,6 +95,13 @@ fun MainScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+
+    // Clean up server on app exit / destroy
+    DisposableEffect(Unit) {
+        onDispose {
+            syncManager.stopServer()
+        }
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -429,8 +449,28 @@ fun MainScreen(
                                 onBack = productBackAction,
                                 onProductDeleted = { selectedProduct = null }
                             )
-                            MainTab.ADD -> AddTabContent(user = user, currentRole = currentRole)
-                            MainTab.SETTINGS -> SettingsTabContent(user = user, currentRole = currentRole)
+                            MainTab.ADD -> AddTabContent(
+                                user = user,
+                                currentRole = currentRole,
+                                onSaveSuccess = {
+                                    selectedTab = MainTab.BROWSE
+                                }
+                            )
+                            MainTab.SETTINGS -> SettingsTabContent(
+                                user = user,
+                                currentRole = currentRole,
+                                syncManager = syncManager,
+                                isServerListening = isServerListening,
+                                onServerListeningChange = { isServerListening = it },
+                                serverStatusMessage = serverStatusMessage,
+                                onServerStatusMessageChange = { serverStatusMessage = it },
+                                connectedServerName = connectedServerName,
+                                onConnectedServerNameChange = { connectedServerName = it },
+                                connectedDeviceInfo = connectedDeviceInfo,
+                                onConnectedDeviceInfoChange = { connectedDeviceInfo = it },
+                                connectedServiceInfo = connectedServiceInfo,
+                                onConnectedServiceInfoChange = { connectedServiceInfo = it }
+                            )
                         }
                     }
                 }
@@ -470,7 +510,13 @@ fun MainScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        AddTabContent(user = user, currentRole = currentRole)
+                        AddTabContent(
+                            user = user,
+                            currentRole = currentRole,
+                            onSaveSuccess = {
+                                showAddDialog = false
+                            }
+                        )
                     }
                 }
             }
@@ -508,7 +554,21 @@ fun MainScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    SettingsTabContent(user = user, currentRole = currentRole)
+                    SettingsTabContent(
+                        user = user,
+                        currentRole = currentRole,
+                        syncManager = syncManager,
+                        isServerListening = isServerListening,
+                        onServerListeningChange = { isServerListening = it },
+                        serverStatusMessage = serverStatusMessage,
+                        onServerStatusMessageChange = { serverStatusMessage = it },
+                        connectedServerName = connectedServerName,
+                        onConnectedServerNameChange = { connectedServerName = it },
+                        connectedDeviceInfo = connectedDeviceInfo,
+                        onConnectedDeviceInfoChange = { connectedDeviceInfo = it },
+                        connectedServiceInfo = connectedServiceInfo,
+                        onConnectedServiceInfoChange = { connectedServiceInfo = it }
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { showSettingsDialog = false },
@@ -522,28 +582,62 @@ fun MainScreen(
     }
 }
 
+data class ConflictItem(
+    val type: String, // "product", "customer", "supplier"
+    val id: String,
+    val name: String,
+    val localRecord: JSONObject,
+    val serverRecord: JSONObject,
+    val diffs: List<Triple<String, String, String>>, // fieldName -> (ServerValue, LocalValue)
+    var errorMessage: String? = null
+)
+
 @Composable
-fun SettingsTabContent(user: User, currentRole: UserRole) {
+fun SettingsTabContent(
+    user: User,
+    currentRole: UserRole,
+    syncManager: NetworkSyncManager,
+    isServerListening: Boolean,
+    onServerListeningChange: (Boolean) -> Unit,
+    serverStatusMessage: String,
+    onServerStatusMessageChange: (String) -> Unit,
+    connectedServerName: String?,
+    onConnectedServerNameChange: (String?) -> Unit,
+    connectedDeviceInfo: String?,
+    onConnectedDeviceInfoChange: (String?) -> Unit,
+    connectedServiceInfo: NsdServiceInfo?,
+    onConnectedServiceInfoChange: (NsdServiceInfo?) -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val syncManager = remember { NetworkSyncManager(context) }
     val scope = rememberCoroutineScope()
 
-    // Master state
-    var isServerListening by remember { mutableStateOf(false) }
-    var serverStatusMessage by remember { mutableStateOf("Server is not listening") }
-
-    // Client state
-    var connectedServerName by remember { mutableStateOf<String?>(null) }
-    var connectedDeviceInfo by remember { mutableStateOf<String?>(null) }
     var showServerChooserDialog by remember { mutableStateOf(false) }
     val discoveredServers = remember { mutableStateListOf<NsdServiceInfo>() }
     var isConnecting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Clean up server / discovery on dispose
+    // Sync Dialogs state
+    var showDownloadDialog by remember { mutableStateOf(false) }
+    var showUploadDialog by remember { mutableStateOf(false) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var isUploading by remember { mutableStateOf(false) }
+    var downloadConflicts by remember { mutableStateOf<List<ConflictItem>>(emptyList()) }
+    var uploadConflicts by remember { mutableStateOf<List<ConflictItem>>(emptyList()) }
+    var conflictPage by remember { mutableStateOf(1) }
+
+    // Upload local changes summary
+    var localChangesProducts by remember { mutableStateOf<List<ProductEntity>>(emptyList()) }
+    var localChangesCustomers by remember { mutableStateOf<List<CustomerEntity>>(emptyList()) }
+    var localChangesSuppliers by remember { mutableStateOf<List<SupplierEntity>>(emptyList()) }
+    var isUploadListExpanded by remember { mutableStateOf(true) }
+
+    // Close conflict confirmation dialog state
+    var showCloseConflictConfirm by remember { mutableStateOf(false) }
+    var pendingCloseType by remember { mutableStateOf<String?>(null) } // "download" or "upload"
+
+    // Only stop discovery on dispose; keep master server running in background
     DisposableEffect(currentRole) {
         onDispose {
-            syncManager.stopServer()
             syncManager.stopDiscovery()
         }
     }
@@ -610,15 +704,15 @@ fun SettingsTabContent(user: User, currentRole: UserRole) {
                         Checkbox(
                             checked = isServerListening,
                             onCheckedChange = { checked ->
-                                isServerListening = checked
+                                onServerListeningChange(checked)
                                 if (checked) {
                                     syncManager.startServer(userName = user.userName) { listening, msg ->
-                                        isServerListening = listening
-                                        serverStatusMessage = msg
+                                        onServerListeningChange(listening)
+                                        onServerStatusMessageChange(msg)
                                     }
                                 } else {
                                     syncManager.stopServer()
-                                    serverStatusMessage = "Server is not listening"
+                                    onServerStatusMessageChange("Server is not listening")
                                 }
                             }
                         )
@@ -654,7 +748,7 @@ fun SettingsTabContent(user: User, currentRole: UserRole) {
                             contract = ActivityResultContracts.RequestPermission()
                         ) { isGranted ->
                             if (isGranted) {
-                                serverStatusMessage = "Server is not listening"
+                                onServerStatusMessageChange("Server is not listening")
                             }
                         }
                         Text(
@@ -757,6 +851,62 @@ fun SettingsTabContent(user: User, currentRole: UserRole) {
                     ) {
                         Text("Choose a Server")
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Divider()
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Download Button
+                    val isConnected = connectedServiceInfo != null
+                    Button(
+                        onClick = {
+                            downloadConflicts = emptyList()
+                            conflictPage = 1
+                            showDownloadDialog = true
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Download...")
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isConnected) "Connected to $connectedServerName - Ready to download" else "Disabled: Not connected to a master device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Upload Button
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val db = AppDatabase.getInstance(context)
+                                val prods = db.productDao().getAllProductsRaw().filter { it.localChanges && it.isDeleted == 0 }
+                                val custs = db.customerDao().getAllCustomersRaw().filter { it.localChanges && it.isDeleted == 0 }
+                                val supps = db.supplierDao().getAllSuppliersRaw().filter { it.localChanges && it.isDeleted == 0 }
+                                localChangesProducts = prods
+                                localChangesCustomers = custs
+                                localChangesSuppliers = supps
+                                uploadConflicts = emptyList()
+                                conflictPage = 1
+                                showUploadDialog = true
+                            }
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Upload...")
+                    }
+                    if (!isConnected) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Disabled: Not connected to a master device",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -797,8 +947,9 @@ fun SettingsTabContent(user: User, currentRole: UserRole) {
                                                 val result = syncManager.queryServerInfo(server)
                                                 isConnecting = false
                                                 result.onSuccess { (name, info) ->
-                                                    connectedServerName = name
-                                                    connectedDeviceInfo = info
+                                                    onConnectedServerNameChange(name)
+                                                    onConnectedDeviceInfoChange(info)
+                                                    onConnectedServiceInfoChange(server)
                                                     showServerChooserDialog = false
                                                     syncManager.stopDiscovery()
                                                 }.onFailure { err ->
@@ -849,4 +1000,1094 @@ fun SettingsTabContent(user: User, currentRole: UserRole) {
             }
         )
     }
+
+    // --- DOWNLOAD DIALOG ---
+    if (showDownloadDialog) {
+        val sInfo = connectedServiceInfo
+        var downloadSummaryText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = {
+                if (downloadConflicts.isNotEmpty()) {
+                    pendingCloseType = "download"
+                    showCloseConflictConfirm = true
+                } else {
+                    showDownloadDialog = false
+                }
+            },
+            title = { Text("Download Synchronization") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 450.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (downloadConflicts.isEmpty() && !isDownloading) {
+                        Button(
+                            onClick = {
+                                if (sInfo == null) return@Button
+                                isDownloading = true
+                                scope.launch {
+                                    val req = JSONObject().put("action", "DOWNLOAD")
+                                    val res = syncManager.sendRequest(sInfo, req)
+                                    isDownloading = false
+                                    res.onSuccess { respObj ->
+                                        val resultData = respObj.optJSONObject("result")
+                                        if (resultData != null) {
+                                            val (conflicts, summaryText) = processDownloadResult(context, resultData)
+                                            downloadConflicts = conflicts
+                                            downloadSummaryText = summaryText
+                                            conflictPage = 1
+                                            if (conflicts.isEmpty()) {
+                                                android.widget.Toast.makeText(context, "Download completed successfully with no conflicts", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(context, "Download failed: ${err.localizedMessage}", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Start Download")
+                        }
+                    }
+
+                    if (downloadSummaryText.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text("Download Summary:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(downloadSummaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    if (isDownloading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Downloading data from master...", style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    if (downloadConflicts.isNotEmpty()) {
+                        Text(
+                            text = "Conflicts Detected (${downloadConflicts.size}):",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+
+                        // Group by type and paginate 20 items per page
+                        val totalPages = (downloadConflicts.size + 19) / 20
+                        val safePage = conflictPage.coerceIn(1, totalPages.coerceAtLeast(1))
+                        val pageItems = downloadConflicts.drop((safePage - 1) * 20).take(20)
+
+                        val prodConflicts = pageItems.filter { it.type == "product" }
+                        val custConflicts = pageItems.filter { it.type == "customer" }
+                        val suppConflicts = pageItems.filter { it.type == "supplier" }
+
+                        if (prodConflicts.isNotEmpty()) {
+                            Text("Product Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            prodConflicts.forEach { conflict ->
+                                ConflictCard(
+                                    conflict = conflict,
+                                    onTakeMaster = {
+                                        scope.launch {
+                                            applyTakeMaster(context, conflict)
+                                            downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                        }
+                                    },
+                                    onTakeLocal = {
+                                        scope.launch {
+                                            val err = applyTakeLocal(context, sInfo, conflict)
+                                            if (err == null) {
+                                                downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                            } else {
+                                                downloadConflicts = downloadConflicts.map {
+                                                    if (it.id == conflict.id) it.copy(errorMessage = err) else it
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onCheckNextTime = {
+                                        downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (custConflicts.isNotEmpty()) {
+                            Text("Customer Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            custConflicts.forEach { conflict ->
+                                ConflictCard(
+                                    conflict = conflict,
+                                    onTakeMaster = {
+                                        scope.launch {
+                                            applyTakeMaster(context, conflict)
+                                            downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                        }
+                                    },
+                                    onTakeLocal = {
+                                        scope.launch {
+                                            val err = applyTakeLocal(context, sInfo, conflict)
+                                            if (err == null) {
+                                                downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                            } else {
+                                                downloadConflicts = downloadConflicts.map {
+                                                    if (it.id == conflict.id) it.copy(errorMessage = err) else it
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onCheckNextTime = {
+                                        downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (suppConflicts.isNotEmpty()) {
+                            Text("Supplier Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            suppConflicts.forEach { conflict ->
+                                ConflictCard(
+                                    conflict = conflict,
+                                    onTakeMaster = {
+                                        scope.launch {
+                                            applyTakeMaster(context, conflict)
+                                            downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                        }
+                                    },
+                                    onTakeLocal = {
+                                        scope.launch {
+                                            val err = applyTakeLocal(context, sInfo, conflict)
+                                            if (err == null) {
+                                                downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                            } else {
+                                                downloadConflicts = downloadConflicts.map {
+                                                    if (it.id == conflict.id) it.copy(errorMessage = err) else it
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onCheckNextTime = {
+                                        downloadConflicts = downloadConflicts.filter { it.id != conflict.id }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (totalPages > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(onClick = { if (conflictPage > 1) conflictPage-- }, enabled = conflictPage > 1) {
+                                    Text("Previous")
+                                }
+                                Text("Page $safePage of $totalPages")
+                                TextButton(onClick = { if (conflictPage < totalPages) conflictPage++ }, enabled = conflictPage < totalPages) {
+                                    Text("Next")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (downloadConflicts.isNotEmpty()) {
+                            pendingCloseType = "download"
+                            showCloseConflictConfirm = true
+                        } else {
+                            showDownloadDialog = false
+                        }
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    // --- UPLOAD DIALOG ---
+    if (showUploadDialog) {
+        val sInfo = connectedServiceInfo
+        AlertDialog(
+            onDismissRequest = {
+                if (uploadConflicts.isNotEmpty()) {
+                    pendingCloseType = "upload"
+                    showCloseConflictConfirm = true
+                } else {
+                    showUploadDialog = false
+                }
+            },
+            title = { Text("Upload Synchronization") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 450.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (uploadConflicts.isEmpty() && !isUploading) {
+                        Button(
+                            onClick = {
+                                if (sInfo == null) return@Button
+                                isUploading = true
+                                scope.launch {
+                                    val db = AppDatabase.getInstance(context)
+                                    val prods = db.productDao().getAllProductsWithVariantsRaw().filter { it.product.localChanges && it.product.isDeleted == 0 }
+                                    val custs = db.customerDao().getAllCustomersRaw().filter { it.localChanges && it.isDeleted == 0 }
+                                    val supps = db.supplierDao().getAllSuppliersRaw().filter { it.localChanges && it.isDeleted == 0 }
+
+                                    val pArr = JSONArray()
+                                    for (pwv in prods) {
+                                        pArr.put(JSONObject().apply {
+                                            put("id", pwv.product.id)
+                                            put("name", pwv.product.name)
+                                            put("description", pwv.product.description ?: JSONObject.NULL)
+                                            put("catId", pwv.product.catId)
+                                            put("supplierId", pwv.product.supplierId)
+                                            put("lastModifiedDate", pwv.product.lastModifiedDate)
+                                            put("lastUpdateDate", pwv.product.lastUpdateDate)
+                                            put("isDeleted", pwv.product.isDeleted)
+                                            put("localChanges", pwv.product.localChanges)
+                                            val vArr = JSONArray()
+                                            for (v in pwv.variants) {
+                                                vArr.put(JSONObject().apply {
+                                                    put("id", v.id)
+                                                    put("productId", v.productId)
+                                                    put("name", v.name)
+                                                    put("supplierPrice", v.supplierPrice)
+                                                    put("sellingPrice", v.sellingPrice)
+                                                })
+                                            }
+                                            put("variants", vArr)
+                                        })
+                                    }
+
+                                    val cArr = JSONArray()
+                                    for (c in custs) {
+                                        cArr.put(JSONObject().apply {
+                                            put("id", c.id)
+                                            put("name", c.name)
+                                            put("address", c.address ?: JSONObject.NULL)
+                                            put("contactNum", c.contactNum ?: JSONObject.NULL)
+                                            put("notes", c.notes ?: JSONObject.NULL)
+                                            put("isDeleted", c.isDeleted)
+                                            put("lastUpdateDate", c.lastUpdateDate)
+                                            put("localChanges", c.localChanges)
+                                        })
+                                    }
+
+                                    val sArr = JSONArray()
+                                    for (s in supps) {
+                                        sArr.put(JSONObject().apply {
+                                            put("id", s.id)
+                                            put("name", s.name)
+                                            put("address", s.address ?: JSONObject.NULL)
+                                            put("contactNum", s.contactNum ?: JSONObject.NULL)
+                                            put("notes", s.notes ?: JSONObject.NULL)
+                                            put("isDeleted", s.isDeleted)
+                                            put("lastUpdateDate", s.lastUpdateDate)
+                                            put("localChanges", s.localChanges)
+                                        })
+                                    }
+
+                                    val dataObj = JSONObject().apply {
+                                        put("products", pArr)
+                                        put("customers", cArr)
+                                        put("suppliers", sArr)
+                                    }
+
+                                    val req = JSONObject().apply {
+                                        put("action", "UPLOAD_ALL")
+                                        put("data", dataObj)
+                                    }
+
+                                    val res = syncManager.sendRequest(sInfo, req)
+                                    isUploading = false
+                                    res.onSuccess { respObj ->
+                                        val result = respObj.optString("result")
+                                        if (result == "OK") {
+                                            // Mark local changes as false for uploaded records
+                                            for (pwv in prods) {
+                                                db.productDao().insertProduct(pwv.product.copy(localChanges = false))
+                                            }
+                                            for (c in custs) {
+                                                db.customerDao().insertCustomer(c.copy(localChanges = false))
+                                            }
+                                            for (s in supps) {
+                                                db.supplierDao().insertSupplier(s.copy(localChanges = false))
+                                            }
+                                            android.widget.Toast.makeText(context, "Upload completed successfully", android.widget.Toast.LENGTH_SHORT).show()
+                                            showUploadDialog = false
+                                        } else if (result == "OK_WITH_CONFLICTS") {
+                                            val conflictsObj = respObj.optJSONObject("conflicts") ?: JSONObject()
+                                            val conflicts = parseUploadConflicts(context, conflictsObj)
+                                            uploadConflicts = conflicts
+                                            conflictPage = 1
+                                        }
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(context, "Upload failed: ${err.localizedMessage}", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Start Upload")
+                        }
+                    }
+
+                    if (isUploading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Uploading data to master...", style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    // Collapsible card of local changes
+                    if (uploadConflicts.isEmpty() && !isUploading) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { isUploadListExpanded = !isUploadListExpanded },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Local Changes Ready to Upload (${localChangesProducts.size + localChangesCustomers.size + localChangesSuppliers.size})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(if (isUploadListExpanded) "Collapse" else "Expand", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                }
+
+                                if (isUploadListExpanded) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    if (localChangesProducts.isNotEmpty()) {
+                                        Text("Products:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        localChangesProducts.forEachIndexed { idx, p ->
+                                            Text("${idx + 1}. ${p.name}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
+                                    if (localChangesCustomers.isNotEmpty()) {
+                                        Text("Customers:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        localChangesCustomers.forEachIndexed { idx, c ->
+                                            Text("${idx + 1}. ${c.name}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
+                                    if (localChangesSuppliers.isNotEmpty()) {
+                                        Text("Suppliers:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        localChangesSuppliers.forEachIndexed { idx, s ->
+                                            Text("${idx + 1}. ${s.name}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (uploadConflicts.isNotEmpty()) {
+                        Text(
+                            text = "Upload Conflicts Detected (${uploadConflicts.size}):",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+
+                        val totalPages = (uploadConflicts.size + 19) / 20
+                        val safePage = conflictPage.coerceIn(1, totalPages.coerceAtLeast(1))
+                        val pageItems = uploadConflicts.drop((safePage - 1) * 20).take(20)
+
+                        val prodConflicts = pageItems.filter { it.type == "product" }
+                        val custConflicts = pageItems.filter { it.type == "customer" }
+                        val suppConflicts = pageItems.filter { it.type == "supplier" }
+
+                        if (prodConflicts.isNotEmpty()) {
+                            Text("Product Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            prodConflicts.forEach { conflict ->
+                                ConflictCard(
+                                    conflict = conflict,
+                                    onTakeMaster = {
+                                        scope.launch {
+                                            applyTakeMaster(context, conflict)
+                                            uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                        }
+                                    },
+                                    onTakeLocal = {
+                                        scope.launch {
+                                            val err = applyTakeLocal(context, sInfo, conflict)
+                                            if (err == null) {
+                                                uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                            } else {
+                                                uploadConflicts = uploadConflicts.map {
+                                                    if (it.id == conflict.id) it.copy(errorMessage = err) else it
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onCheckNextTime = {
+                                        uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (custConflicts.isNotEmpty()) {
+                            Text("Customer Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            custConflicts.forEach { conflict ->
+                                ConflictCard(
+                                    conflict = conflict,
+                                    onTakeMaster = {
+                                        scope.launch {
+                                            applyTakeMaster(context, conflict)
+                                            uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                        }
+                                    },
+                                    onTakeLocal = {
+                                        scope.launch {
+                                            val err = applyTakeLocal(context, sInfo, conflict)
+                                            if (err == null) {
+                                                uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                            } else {
+                                                uploadConflicts = uploadConflicts.map {
+                                                    if (it.id == conflict.id) it.copy(errorMessage = err) else it
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onCheckNextTime = {
+                                        uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (suppConflicts.isNotEmpty()) {
+                            Text("Supplier Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            suppConflicts.forEach { conflict ->
+                                ConflictCard(
+                                    conflict = conflict,
+                                    onTakeMaster = {
+                                        scope.launch {
+                                            applyTakeMaster(context, conflict)
+                                            uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                        }
+                                    },
+                                    onTakeLocal = {
+                                        scope.launch {
+                                            val err = applyTakeLocal(context, sInfo, conflict)
+                                            if (err == null) {
+                                                uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                            } else {
+                                                uploadConflicts = uploadConflicts.map {
+                                                    if (it.id == conflict.id) it.copy(errorMessage = err) else it
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onCheckNextTime = {
+                                        uploadConflicts = uploadConflicts.filter { it.id != conflict.id }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (totalPages > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(onClick = { if (conflictPage > 1) conflictPage-- }, enabled = conflictPage > 1) {
+                                    Text("Previous")
+                                }
+                                Text("Page $safePage of $totalPages")
+                                TextButton(onClick = { if (conflictPage < totalPages) conflictPage++ }, enabled = conflictPage < totalPages) {
+                                    Text("Next")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (uploadConflicts.isNotEmpty()) {
+                            pendingCloseType = "upload"
+                            showCloseConflictConfirm = true
+                        } else {
+                            showUploadDialog = false
+                        }
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    // --- CLOSE CONFLICT CONFIRMATION DIALOG ---
+    if (showCloseConflictConfirm) {
+        AlertDialog(
+            onDismissRequest = { showCloseConflictConfirm = false },
+            title = { Text("Unresolved Conflicts") },
+            text = {
+                Text("There are still unresolved conflicts. Do you really want to close the window? You can perform the Download/Upload again anyway.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCloseConflictConfirm = false
+                        if (pendingCloseType == "download") {
+                            downloadConflicts = emptyList()
+                            showDownloadDialog = false
+                        } else if (pendingCloseType == "upload") {
+                            uploadConflicts = emptyList()
+                            showUploadDialog = false
+                        }
+                    }
+                ) {
+                    Text("Yes, Close")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showCloseConflictConfirm = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
+
+@Composable
+fun ConflictCard(
+    conflict: ConflictItem,
+    onTakeMaster: () -> Unit,
+    onTakeLocal: () -> Unit,
+    onCheckNextTime: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = "${conflict.type.uppercase()}: ${conflict.name}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 3 Buttons on top
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Button(onClick = onTakeMaster, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
+                    Text("a. Take Master", style = MaterialTheme.typography.labelSmall)
+                }
+                Button(onClick = onTakeLocal, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
+                    Text("b. Take Local", style = MaterialTheme.typography.labelSmall)
+                }
+                Button(onClick = onCheckNextTime, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
+                    Text("c. Next Time", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            if (!conflict.errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = conflict.errorMessage ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Divider()
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text("Differences (Master vs Local):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text("Master Version", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Local Version", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+
+            conflict.diffs.forEach { (field, serverVal, localVal) ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("$field: $serverVal", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("$field: $localVal", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+data class DownloadSummary(
+    val addedProducts: MutableList<String> = mutableListOf(),
+    val updatedProducts: MutableList<String> = mutableListOf(),
+    val deletedProducts: MutableList<String> = mutableListOf(),
+    val addedCustomers: MutableList<String> = mutableListOf(),
+    val updatedCustomers: MutableList<String> = mutableListOf(),
+    val deletedCustomers: MutableList<String> = mutableListOf(),
+    val addedSuppliers: MutableList<String> = mutableListOf(),
+    val updatedSuppliers: MutableList<String> = mutableListOf(),
+    val deletedSuppliers: MutableList<String> = mutableListOf()
+) {
+    fun formatNumberedList(): String {
+        val sb = StringBuilder()
+        var count = 1
+
+        fun addList(title: String, items: List<String>) {
+            if (items.isNotEmpty()) {
+                sb.appendLine("$title:")
+                items.forEach { name ->
+                    sb.appendLine("  $count. $name")
+                    count++
+                }
+            }
+        }
+
+        addList("Added Products", addedProducts)
+        addList("Updated Products", updatedProducts)
+        addList("Deleted Products", deletedProducts)
+        addList("Added Customers", addedCustomers)
+        addList("Updated Customers", updatedCustomers)
+        addList("Deleted Customers", deletedCustomers)
+        addList("Added Suppliers", addedSuppliers)
+        addList("Updated Suppliers", updatedSuppliers)
+        addList("Deleted Suppliers", deletedSuppliers)
+
+        return if (sb.isEmpty()) "No products, customers, or suppliers were added, updated, or deleted." else sb.toString().trim()
+    }
+}
+
+suspend fun processDownloadResult(context: android.content.Context, resultData: JSONObject): Pair<List<ConflictItem>, String> = withContext(Dispatchers.IO) {
+    val db = AppDatabase.getInstance(context)
+    val prodDao = db.productDao()
+    val custDao = db.customerDao()
+    val suppDao = db.supplierDao()
+
+    val conflicts = mutableListOf<ConflictItem>()
+    val summary = DownloadSummary()
+
+    // Products
+    val serverProds = resultData.optJSONArray("products") ?: JSONArray()
+    for (i in 0 until serverProds.length()) {
+        val sObj = serverProds.getJSONObject(i)
+        val id = sObj.getString("id")
+        val name = sObj.getString("name")
+        val serverUpdateDate = sObj.optLong("lastUpdateDate", 0L)
+        val isDeleted = sObj.optInt("isDeleted", 0)
+        val localP = prodDao.getAllProductsRaw().find { it.id == id }
+
+        if (localP == null) {
+            val entity = ProductEntity(
+                id = id,
+                name = name,
+                description = if (sObj.has("description") && !sObj.isNull("description")) sObj.getString("description") else null,
+                catId = sObj.getString("catId"),
+                supplierId = sObj.getString("supplierId"),
+                lastModifiedDate = sObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+                isDeleted = isDeleted,
+                lastUpdateDate = serverUpdateDate,
+                localChanges = false
+            )
+            prodDao.insertProduct(entity)
+            val vArr = sObj.optJSONArray("variants") ?: JSONArray()
+            prodDao.deleteVariantsForProduct(id)
+            for (vIdx in 0 until vArr.length()) {
+                val vObj = vArr.getJSONObject(vIdx)
+                prodDao.insertVariant(ProductVariantEntity(
+                    id = vObj.getString("id"),
+                    productId = id,
+                    name = vObj.getString("name"),
+                    supplierPrice = vObj.getDouble("supplierPrice"),
+                    sellingPrice = vObj.getDouble("sellingPrice")
+                ))
+            }
+            if (isDeleted == 1) summary.deletedProducts.add(name) else summary.addedProducts.add(name)
+        } else {
+            if (serverUpdateDate > localP.lastUpdateDate) {
+                if (!localP.localChanges) {
+                    val entity = localP.copy(
+                        name = name,
+                        description = if (sObj.has("description") && !sObj.isNull("description")) sObj.getString("description") else null,
+                        catId = sObj.getString("catId"),
+                        supplierId = sObj.getString("supplierId"),
+                        lastModifiedDate = sObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+                        isDeleted = isDeleted,
+                        lastUpdateDate = serverUpdateDate,
+                        localChanges = false
+                    )
+                    prodDao.insertProduct(entity)
+                    if (isDeleted == 1 && localP.isDeleted == 0) summary.deletedProducts.add(name) else if (isDeleted == 0) summary.updatedProducts.add(name)
+                } else {
+                    val localObj = JSONObject().apply {
+                        put("name", localP.name)
+                        put("description", localP.description ?: JSONObject.NULL)
+                        put("catId", localP.catId)
+                        put("supplierId", localP.supplierId)
+                    }
+                    val diffs = computeJsonDiffs(sObj, localObj)
+                    conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
+                }
+            }
+        }
+    }
+
+    // Customers
+    val serverCusts = resultData.optJSONArray("customers") ?: JSONArray()
+    for (i in 0 until serverCusts.length()) {
+        val sObj = serverCusts.getJSONObject(i)
+        val id = sObj.getString("id")
+        val name = sObj.getString("name")
+        val serverUpdateDate = sObj.optLong("lastUpdateDate", 0L)
+        val isDeleted = sObj.optInt("isDeleted", 0)
+        val localC = custDao.getAllCustomersRaw().find { it.id == id }
+
+        if (localC == null) {
+            custDao.insertCustomer(CustomerEntity(
+                id = id,
+                name = name,
+                address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
+                contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
+                notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
+                isDeleted = isDeleted,
+                lastUpdateDate = serverUpdateDate,
+                localChanges = false
+            ))
+            if (isDeleted == 1) summary.deletedCustomers.add(name) else summary.addedCustomers.add(name)
+        } else {
+            if (serverUpdateDate > localC.lastUpdateDate) {
+                if (!localC.localChanges) {
+                    custDao.insertCustomer(localC.copy(
+                        name = name,
+                        address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
+                        contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
+                        notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
+                        isDeleted = isDeleted,
+                        lastUpdateDate = serverUpdateDate,
+                        localChanges = false
+                    ))
+                    if (isDeleted == 1 && localC.isDeleted == 0) summary.deletedCustomers.add(name) else if (isDeleted == 0) summary.updatedCustomers.add(name)
+                } else {
+                    val localObj = JSONObject().apply {
+                        put("name", localC.name)
+                        put("address", localC.address ?: JSONObject.NULL)
+                        put("contactNum", localC.contactNum ?: JSONObject.NULL)
+                        put("notes", localC.notes ?: JSONObject.NULL)
+                    }
+                    val diffs = computeJsonDiffs(sObj, localObj)
+                    conflicts.add(ConflictItem("customer", id, localC.name, localObj, sObj, diffs))
+                }
+            }
+        }
+    }
+
+    // Suppliers
+    val serverSupps = resultData.optJSONArray("suppliers") ?: JSONArray()
+    for (i in 0 until serverSupps.length()) {
+        val sObj = serverSupps.getJSONObject(i)
+        val id = sObj.getString("id")
+        val name = sObj.getString("name")
+        val serverUpdateDate = sObj.optLong("lastUpdateDate", 0L)
+        val isDeleted = sObj.optInt("isDeleted", 0)
+        val localS = suppDao.getAllSuppliersRaw().find { it.id == id }
+
+        if (localS == null) {
+            suppDao.insertSupplier(SupplierEntity(
+                id = id,
+                name = name,
+                address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
+                contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
+                notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
+                isDeleted = isDeleted,
+                lastUpdateDate = serverUpdateDate,
+                localChanges = false
+            ))
+            if (isDeleted == 1) summary.deletedSuppliers.add(name) else summary.addedSuppliers.add(name)
+        } else {
+            if (serverUpdateDate > localS.lastUpdateDate) {
+                if (!localS.localChanges) {
+                    suppDao.insertSupplier(localS.copy(
+                        name = name,
+                        address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
+                        contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
+                        notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
+                        isDeleted = isDeleted,
+                        lastUpdateDate = serverUpdateDate,
+                        localChanges = false
+                    ))
+                    if (isDeleted == 1 && localS.isDeleted == 0) summary.deletedSuppliers.add(name) else if (isDeleted == 0) summary.updatedSuppliers.add(name)
+                } else {
+                    val localObj = JSONObject().apply {
+                        put("name", localS.name)
+                        put("address", localS.address ?: JSONObject.NULL)
+                        put("contactNum", localS.contactNum ?: JSONObject.NULL)
+                        put("notes", localS.notes ?: JSONObject.NULL)
+                    }
+                    val diffs = computeJsonDiffs(sObj, localObj)
+                    conflicts.add(ConflictItem("supplier", id, localS.name, localObj, sObj, diffs))
+                }
+            }
+        }
+    }
+
+    ProductEventBus.notifyProductChanged()
+    Pair(conflicts, summary.formatNumberedList())
+}
+
+suspend fun parseUploadConflicts(context: android.content.Context, conflictsObj: JSONObject): List<ConflictItem> = withContext(Dispatchers.IO) {
+    val db = AppDatabase.getInstance(context)
+    val conflicts = mutableListOf<ConflictItem>()
+
+    val pArr = conflictsObj.optJSONArray("products") ?: JSONArray()
+    for (i in 0 until pArr.length()) {
+        val sObj = pArr.getJSONObject(i)
+        val id = sObj.getString("id")
+        val localP = db.productDao().getAllProductsRaw().find { it.id == id }
+        if (localP != null) {
+            val localObj = JSONObject().apply {
+                put("name", localP.name)
+                put("description", localP.description ?: JSONObject.NULL)
+                put("catId", localP.catId)
+                put("supplierId", localP.supplierId)
+            }
+            val diffs = computeJsonDiffs(sObj, localObj)
+            conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
+        }
+    }
+
+    val cArr = conflictsObj.optJSONArray("customers") ?: JSONArray()
+    for (i in 0 until cArr.length()) {
+        val sObj = cArr.getJSONObject(i)
+        val id = sObj.getString("id")
+        val localC = db.customerDao().getAllCustomersRaw().find { it.id == id }
+        if (localC != null) {
+            val localObj = JSONObject().apply {
+                put("name", localC.name)
+                put("address", localC.address ?: JSONObject.NULL)
+                put("contactNum", localC.contactNum ?: JSONObject.NULL)
+                put("notes", localC.notes ?: JSONObject.NULL)
+            }
+            val diffs = computeJsonDiffs(sObj, localObj)
+            conflicts.add(ConflictItem("customer", id, localC.name, localObj, sObj, diffs))
+        }
+    }
+
+    val sArr = conflictsObj.optJSONArray("suppliers") ?: JSONArray()
+    for (i in 0 until sArr.length()) {
+        val sObj = sArr.getJSONObject(i)
+        val id = sObj.getString("id")
+        val localS = db.supplierDao().getAllSuppliersRaw().find { it.id == id }
+        if (localS != null) {
+            val localObj = JSONObject().apply {
+                put("name", localS.name)
+                put("address", localS.address ?: JSONObject.NULL)
+                put("contactNum", localS.contactNum ?: JSONObject.NULL)
+                put("notes", localS.notes ?: JSONObject.NULL)
+            }
+            val diffs = computeJsonDiffs(sObj, localObj)
+            conflicts.add(ConflictItem("supplier", id, localS.name, localObj, sObj, diffs))
+        }
+    }
+
+    conflicts
+}
+
+fun computeJsonDiffs(serverObj: JSONObject, localObj: JSONObject): List<Triple<String, String, String>> {
+    val diffs = mutableListOf<Triple<String, String, String>>()
+    val keys = mutableSetOf<String>()
+    serverObj.keys().forEach { keys.add(it) }
+    localObj.keys().forEach { keys.add(it) }
+
+    for (key in keys) {
+        if (key == "id" || key == "lastUpdateDate" || key == "localChanges" || key == "lastModifiedDate" || key == "variants") continue
+        val serverVal = serverObj.optString(key, "")
+        val localVal = localObj.optString(key, "")
+        if (serverVal != localVal) {
+            diffs.add(Triple(key, serverVal, localVal))
+        }
+    }
+    return diffs
+}
+
+suspend fun applyTakeMaster(context: android.content.Context, conflict: ConflictItem) = withContext(Dispatchers.IO) {
+    val db = AppDatabase.getInstance(context)
+    val sObj = conflict.serverRecord
+    val id = conflict.id
+
+    when (conflict.type) {
+        "product" -> {
+            val entity = ProductEntity(
+                id = id,
+                name = sObj.getString("name"),
+                description = if (sObj.has("description") && !sObj.isNull("description")) sObj.getString("description") else null,
+                catId = sObj.getString("catId"),
+                supplierId = sObj.getString("supplierId"),
+                lastModifiedDate = sObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+                isDeleted = sObj.optInt("isDeleted", 0),
+                lastUpdateDate = sObj.optLong("lastUpdateDate", System.currentTimeMillis()),
+                localChanges = false
+            )
+            db.productDao().insertProduct(entity)
+            val vArr = sObj.optJSONArray("variants") ?: JSONArray()
+            db.productDao().deleteVariantsForProduct(id)
+            for (vIdx in 0 until vArr.length()) {
+                val vObj = vArr.getJSONObject(vIdx)
+                db.productDao().insertVariant(ProductVariantEntity(
+                    id = vObj.getString("id"),
+                    productId = id,
+                    name = vObj.getString("name"),
+                    supplierPrice = vObj.getDouble("supplierPrice"),
+                    sellingPrice = vObj.getDouble("sellingPrice")
+                ))
+            }
+        }
+        "customer" -> {
+            db.customerDao().insertCustomer(CustomerEntity(
+                id = id,
+                name = sObj.getString("name"),
+                address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
+                contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
+                notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
+                isDeleted = sObj.optInt("isDeleted", 0),
+                lastUpdateDate = sObj.optLong("lastUpdateDate", System.currentTimeMillis()),
+                localChanges = false
+            ))
+        }
+        "supplier" -> {
+            db.supplierDao().insertSupplier(SupplierEntity(
+                id = id,
+                name = sObj.getString("name"),
+                address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
+                contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
+                notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
+                isDeleted = sObj.optInt("isDeleted", 0),
+                lastUpdateDate = sObj.optLong("lastUpdateDate", System.currentTimeMillis()),
+                localChanges = false
+            ))
+        }
+    }
+    ProductEventBus.notifyProductChanged()
+}
+
+suspend fun applyTakeLocal(context: android.content.Context, sInfo: NsdServiceInfo?, conflict: ConflictItem): String? = withContext(Dispatchers.IO) {
+    if (sInfo == null) return@withContext "Not connected to server"
+    val db = AppDatabase.getInstance(context)
+    val syncManager = NetworkSyncManager(context)
+
+    val action = when (conflict.type) {
+        "product" -> "UPLOAD_PRODUCT"
+        "customer" -> "UPLOAD_CUSTOMER"
+        else -> "UPLOAD_SUPPLIER"
+    }
+
+    val masterLastUpdate = conflict.serverRecord.optLong("lastUpdateDate", 0L)
+    val dataObj = JSONObject()
+
+    when (conflict.type) {
+        "product" -> {
+            val pwv = db.productDao().getAllProductsWithVariantsRaw().find { it.product.id == conflict.id } ?: return@withContext "Local record not found"
+            dataObj.put("id", pwv.product.id)
+            dataObj.put("name", pwv.product.name)
+            dataObj.put("description", pwv.product.description ?: JSONObject.NULL)
+            dataObj.put("catId", pwv.product.catId)
+            dataObj.put("supplierId", pwv.product.supplierId)
+            dataObj.put("lastModifiedDate", pwv.product.lastModifiedDate)
+            dataObj.put("isDeleted", pwv.product.isDeleted)
+            dataObj.put("master_last_update_time", masterLastUpdate)
+            val vArr = JSONArray()
+            for (v in pwv.variants) {
+                vArr.put(JSONObject().apply {
+                    put("id", v.id)
+                    put("productId", v.productId)
+                    put("name", v.name)
+                    put("supplierPrice", v.supplierPrice)
+                    put("sellingPrice", v.sellingPrice)
+                })
+            }
+            dataObj.put("variants", vArr)
+        }
+        "customer" -> {
+            val c = db.customerDao().getAllCustomersRaw().find { it.id == conflict.id } ?: return@withContext "Local record not found"
+            dataObj.put("id", c.id)
+            dataObj.put("name", c.name)
+            dataObj.put("address", c.address ?: JSONObject.NULL)
+            dataObj.put("contactNum", c.contactNum ?: JSONObject.NULL)
+            dataObj.put("notes", c.notes ?: JSONObject.NULL)
+            dataObj.put("isDeleted", c.isDeleted)
+            dataObj.put("master_last_update_time", masterLastUpdate)
+        }
+        "supplier" -> {
+            val s = db.supplierDao().getAllSuppliersRaw().find { it.id == conflict.id } ?: return@withContext "Local record not found"
+            dataObj.put("id", s.id)
+            dataObj.put("name", s.name)
+            dataObj.put("address", s.address ?: JSONObject.NULL)
+            dataObj.put("contactNum", s.contactNum ?: JSONObject.NULL)
+            dataObj.put("notes", s.notes ?: JSONObject.NULL)
+            dataObj.put("isDeleted", s.isDeleted)
+            dataObj.put("master_last_update_time", masterLastUpdate)
+        }
+    }
+
+    val req = JSONObject().apply {
+        put("action", action)
+        put("data", dataObj)
+    }
+
+    val res = syncManager.sendRequest(sInfo, req)
+    var errorResult: String? = null
+    res.onSuccess { resp ->
+        val result = resp.optString("result")
+        if (result == "OK") {
+            // Update local record localChanges = false
+            when (conflict.type) {
+                "product" -> {
+                    val p = db.productDao().getAllProductsRaw().find { it.id == conflict.id }
+                    if (p != null) db.productDao().insertProduct(p.copy(localChanges = false))
+                }
+                "customer" -> {
+                    val c = db.customerDao().getAllCustomersRaw().find { it.id == conflict.id }
+                    if (c != null) db.customerDao().insertCustomer(c.copy(localChanges = false))
+                }
+                "supplier" -> {
+                    val s = db.supplierDao().getAllSuppliersRaw().find { it.id == conflict.id }
+                    if (s != null) db.supplierDao().insertSupplier(s.copy(localChanges = false))
+                }
+            }
+            ProductEventBus.notifyProductChanged()
+        } else {
+            errorResult = resp.optString("error", "Unknown error")
+        }
+    }.onFailure { err ->
+        errorResult = err.localizedMessage ?: "Communication error"
+    }
+    errorResult
+}
+

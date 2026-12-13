@@ -387,3 +387,171 @@ Can you add a clickable link "Tap here to request permission".
 Clicking the link would redirect the app to Android's Permission Manager to let the user grant the necessary permission.
 
 For the client, I think no need for the app's own popup to list the devices since Android itself also shows its own popup. So when the user chooses a device from Android's popup selector, call the GET_SERVER_INFO action and show an error message in case there is a problem.
+
+
+[13C] Design prompt
+I am designing a price list mobile app using Android Jetpack. To conserve costs, there is no server. I want it to be peer-to-peer among devices connected to the same LAN (wifi). It is using SQLite for the DB.
+Each device can update/create/delete prices and products.
+Since this is just designed for a mom-and-pop shop, I don't need the whole network of devices to be updated immedidately whenever a device makes some updates. The changes shall be stored locally in the device first.
+To simulate a server, one of the devices can take on the "master" role, where "client" devices can download the latest prices from it, and also accept changes from "client" devices. Basically I want it to be the single source of truth at the moment. Another device can also take on the "master" role in case the previous "master" device is offline or not in the shop. In total maybe there will only be a maximum of 5 devices in the shop.
+
+I have an initial design/logic already. I think this would work, although I haven't considered all the possible use cases. Please help me validate if my idea works, and please suggest better ideas. For the initial rollout, i just want the simplest idea and make it work.
+I will just think of a better and more complex design next time. I want to gather feedback from the users as well, and take into consideration possible spec/design changes based on user feedback.
+
+The expected number of products would only be around 200 to 1000.
+
+Existing Tables:
+1. products table
+- This is the main product table. I used an LUID (shorter GUID) as the identifier. I think it would be easier to merge changes across different devices.
+- This table has a last_update_date column to indicate when the product was last updated
+2. product_variants table
+- Each product can have more than 1 variant. Each variant would have a price.
+- It also uses LUID as the identifier.
+3. prices table
+- This is where the price history of each variant is stored.
+
+Communication:
+- Uses mDNS (similar to chromecast) to send/receive data across different devices.
+
+UI:
+A. Download Button
+I want it download all records from the master device to the client device.
+All records without any conflict will be straight up downloaded and saved to the client device storage.
+For records with conflict, it will be manually resolved by the client device.
+Each conflict will be shown to the user, the differences will be summarized and user can choose:
+a. take master version
+b. take client version (this shall update the master device records)
+c. postpone resolution (this will simply leave the local changes as-is)
+A conflict is when a product with the same luid has different last_update_date between the master and client versions.
+For simplicity, the master device can just send all products to the client device in 1 go.
+For future optimization, maybe the master device can send first the whole list of products along with the last_update_dates Key-Value-pair first, then the client responds back with all luids that are not yet in the client device, or is in conflict with the client device changes. Do you think this will make the process faster?
+
+B. Upload Button
+Question: what is a good strategy to determine if a record was updated locally? I am ok to add a new column local_changes (true/false) whenever a user updates the product.
+Only those with local_changes shall be uploaded.
+Do you think before uploading, we need to ask the user to download latest version first? Or we can automatically do it in the background as part of the upload process?
+
+
+[14]
+I want to implement data sync next. I want to synchronize products, customer and supplier data.
+We need database schema preparations first.
+a. I want to check if the products, customer and supplier tables already have soft delete (is_deleted column)?
+If not, please add this column, and make sure that Deletion of Product/Customer/Suppliers are only soft deleted, and added to the audit trail for manual DB inspection if necessary.
+b. I want to check also if the products, customer and supplier tables already have a last_update_date columns? If not, please add the column and make sure that each customer update/create/delete updates this column value
+c. Please add a boolean column "local_changes" to indicate that a product/customer/supplier has been updated locally and not yet uploaded to the master device. Even if the device is "master", please set the "local_changes" to true on each update (even for child fields like variant price changes).
+
+[Download Button]
+For the client devices only, please add a [Download...] button.
+Disable the button if the client device is not connected to a master device.
+- add a small explanation label/caption below the button why it is disabled.
+When the user clicks the button, please show a popup window.
+In the popup window, add a button "Start Download".
+When the button is clicked, send an action to the master device
+{"action":"DOWNLOAD"}
+The master device responds with all the products, customers and suppler data in json format
+{
+  "action":"DOWNLOAD"
+  "result": {
+    "products": []  // JSON array of the entire product records, including audit trail and variant info
+    "customers": []  // JSON array of the entire customer records
+    "suppliers": []  // JSON array of the entire supplier records
+  }
+}
+When the client receives the result from the server, traverse each record from the server.
+If the product does not exist yet, add it to the client device's SQLite DB. Set the "local_changes" = false for these records.
+If the server's records has a newer last_update_date, and the client device's local_changes = false, overwrite the client device's SQLite DB. This scenario is the same as deletion of the record in the master device. 
+Note that I want to assume that all device's connected have the same/similar date time and timezone so we just trust the last_update_time values.
+If the last_update_time value of the client device is newer and local_changes = true, this is a conflict.
+Please have a card list of all conflicts in the popup window. We don't touch the local records for the conflicts first.
+Please have a section/subheading for product conflicts, customer conflicts and supplier conflicts.
+Please paginate the conflicts list. Only 20 items per page.
+For each conflict card, show 3 buttons on top:
+a. Take master version
+b. Take local version
+c. Check Next Time
+
+Then summarize all the differences similar to the UI in audit trail changes.
+The left side will be the master version field value, then the right side shall be the local version field value.
+
+Clicking "a. Take master version" discards the local changes and overwrites the local device SQLite record with the master's data. The current conflict card is then removed from the list.
+
+Clicking "b. Take local version" sends an action to the master device:
+{
+  "action": "UPLOAD_PRODUCT" or "UPLOAD_CUSTOMER" or "UPLOAD_SUPPLIER",
+  "data": {} // json data of product/customer/supplier
+}
+
+For the data json, please add a field "master_last_update_time" that would take the value of the master server's last_update_time of the particular record.
+
+At the master device side, please chek first if the "master_last_update_time" is equal to the current "last_update_time" of the master's for this particular record.
+If the "last_update_time" and "master_last_update_time" are equal, update the master's SQLite DB and show a toast notification on the master device that the client user updated a prodct / customer / supplier.
+The master device must send back a JSON result to the client device.
+{
+  "action": "UPLOAD_PRODUCT" or "UPLOAD_CUSTOMER" or "UPLOAD_SUPPLIER",
+  "result": "OK"
+}
+
+If the "master_last_update_time" is not equal to the current "last_update_time" of the master's for this particular record, send back an error message back to the client
+{
+  "action": "UPLOAD_PRODUCT" or "UPLOAD_CUSTOMER" or "UPLOAD_SUPPLIER",
+  "result": "NG"
+  "error": "Master device has recently updated product (or customer or supplier). Please Download again"
+}
+At the client side, show the error message below the buttons in red. Do not remove the conflict card.
+
+Clicking "c. Check Next Time" simply removes the current conflict from the list and does not update the local device's SQLite record.
+
+All the "local_changes" values of newly downloaded/updated records (even if via manual conflict resolution) shall be set to false.
+
+If the user tries to close the "Download" window while there is still conflicts not resolved, please confirm with the user if he really wants to close the window. Tell the user that he can perform the Download again anyway if he closes the window.
+
+[Upload Button]
+Clicking the upload button displays a popup window.
+The popup window starts with a button on top "Start Upload".
+Below the button, show a collapsible card that list downs the name of the products/customers/supplier that have local_changes = true.
+Please have one subheader of product, customer and supplier.
+The list of changes can just be a numbered plain text.
+
+Clicking the "Start Upload" button sends an action to the master device:
+{
+  "action": "UPLOAD_ALL",
+  "data": {
+    "products": [], // JSON Array of all products with local_changes = true
+    "customers": [], // JSON Array of all customers with local_changes = true
+    "suppliers": [], // JSON Array of all suppliers with local_changes = true
+  }
+}
+
+The master device must then traverse each product/customer/supplier uploaded by the client device.
+For all products/suppliers/customers that don't have conflict, straight up update the SQLite record of the master device and set "local_changes=false" for these records.
+A conflict happens if the "local_changes" of the master device is true.
+
+The master device returns the following data: {
+  "action": "UPLOAD_ALL",
+  "result": "OK" or "OK_WITH_CONFLICTS",
+  "conflicts": {
+    "products": [], // JSON Array of master device's version of the product
+    "customers": [],// JSON Array of master device's version of the customer
+    "suppliers": [],// JSON Array of master device's version of the supplier
+  }
+}
+
+At the client side, just show a toast notification if result is "OK". If there is a conflict, same as Download window, show a card list of conflicts of products, suppliers and customers.
+The card shall also have exactly the same 3 buttons: 
+a. Take master version
+b. Take local version
+c. Check Next Time
+
+Clicking "a. Take master version" discards the local changes and updates the particular record with the master's version of the record. The "local_changes" flag must be set to false for these records in the client device's SQLite.
+
+Clicking "b. Take local version" sends the same "UPLOAD_PRODUCT" or "UPLOAD_CUSTOMER" or "UPLOAD_SUPPLIER" action to the server.
+The error handling will be the same as in Download.
+
+Clicking "c. Check Next Time" simply removes the current conflict from the conflicts list.
+
+Please have the same confirmation as Download window if the user closes the Upload window while there are unresolved conflicts still.
+
+
+[14A] Bugfixes:
+Please help me implement minor bugfixes:
+1. 
