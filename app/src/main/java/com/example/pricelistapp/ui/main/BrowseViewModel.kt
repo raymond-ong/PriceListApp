@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pricelistapp.data.local.*
+import com.example.pricelistapp.ui.util.ToastHelper
+import com.example.pricelistapp.ui.util.ToastType
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -190,25 +192,57 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateSupplier(sup: SupplierEntity) {
         viewModelScope.launch {
-            val updated = sup.copy(
-                lastUpdateDate = System.currentTimeMillis(),
-                localChanges = true
-            )
-            supplierDao.updateSupplier(updated)
-            _selectedSupplier.value = updated
-            loadAllData()
+            try {
+                val trimmedName = sup.name.trim()
+                if (trimmedName.isEmpty()) {
+                    ToastHelper.show(getApplication(), "Supplier name cannot be empty", ToastType.WARNING)
+                    return@launch
+                }
+                val existing = supplierDao.findSupplierByName(trimmedName)
+                if (existing != null && existing.id != sup.id) {
+                    ToastHelper.show(getApplication(), "Supplier '$trimmedName' already exists", ToastType.ERROR)
+                    return@launch
+                }
+                val updated = sup.copy(
+                    name = trimmedName,
+                    lastUpdateDate = System.currentTimeMillis(),
+                    localChanges = true
+                )
+                supplierDao.updateSupplier(updated)
+                _selectedSupplier.value = updated
+                loadAllData()
+                ToastHelper.show(getApplication(), "Supplier updated successfully", ToastType.SUCCESS)
+            } catch (e: Exception) {
+                ToastHelper.show(getApplication(), "Failed to update supplier: ${e.localizedMessage}", ToastType.ERROR)
+            }
         }
     }
 
     fun updateCustomer(cust: CustomerEntity) {
         viewModelScope.launch {
-            val updated = cust.copy(
-                lastUpdateDate = System.currentTimeMillis(),
-                localChanges = true
-            )
-            customerDao.updateCustomer(updated)
-            _selectedCustomer.value = updated
-            loadAllData()
+            try {
+                val trimmedName = cust.name.trim()
+                if (trimmedName.isEmpty()) {
+                    ToastHelper.show(getApplication(), "Customer name cannot be empty", ToastType.WARNING)
+                    return@launch
+                }
+                val existing = customerDao.findCustomerByName(trimmedName)
+                if (existing != null && existing.id != cust.id) {
+                    ToastHelper.show(getApplication(), "Customer '$trimmedName' already exists", ToastType.ERROR)
+                    return@launch
+                }
+                val updated = cust.copy(
+                    name = trimmedName,
+                    lastUpdateDate = System.currentTimeMillis(),
+                    localChanges = true
+                )
+                customerDao.updateCustomer(updated)
+                _selectedCustomer.value = updated
+                loadAllData()
+                ToastHelper.show(getApplication(), "Customer updated successfully", ToastType.SUCCESS)
+            } catch (e: Exception) {
+                ToastHelper.show(getApplication(), "Failed to update customer: ${e.localizedMessage}", ToastType.ERROR)
+            }
         }
     }
 
