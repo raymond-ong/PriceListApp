@@ -13,6 +13,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -459,6 +461,7 @@ fun MainScreen(
                             MainTab.SETTINGS -> SettingsTabContent(
                                 user = user,
                                 currentRole = currentRole,
+                                onRoleChange = onRoleChange,
                                 syncManager = syncManager,
                                 isServerListening = isServerListening,
                                 onServerListeningChange = { isServerListening = it },
@@ -557,6 +560,7 @@ fun MainScreen(
                     SettingsTabContent(
                         user = user,
                         currentRole = currentRole,
+                        onRoleChange = onRoleChange,
                         syncManager = syncManager,
                         isServerListening = isServerListening,
                         onServerListeningChange = { isServerListening = it },
@@ -596,6 +600,7 @@ data class ConflictItem(
 fun SettingsTabContent(
     user: User,
     currentRole: UserRole,
+    onRoleChange: (UserRole) -> Unit,
     syncManager: NetworkSyncManager,
     isServerListening: Boolean,
     onServerListeningChange: (Boolean) -> Unit,
@@ -630,6 +635,15 @@ fun SettingsTabContent(
     var localChangesCustomers by remember { mutableStateOf<List<CustomerEntity>>(emptyList()) }
     var localChangesSuppliers by remember { mutableStateOf<List<SupplierEntity>>(emptyList()) }
     var isUploadListExpanded by remember { mutableStateOf(true) }
+    var localChangesCount by remember { mutableStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        val db = AppDatabase.getInstance(context)
+        val prods = db.productDao().getAllProductsRaw().filter { it.localChanges && it.isDeleted == 0 }
+        val custs = db.customerDao().getAllCustomersRaw().filter { it.localChanges && it.isDeleted == 0 }
+        val supps = db.supplierDao().getAllSuppliersRaw().filter { it.localChanges && it.isDeleted == 0 }
+        localChangesCount = prods.size + custs.size + supps.size
+    }
 
     // Close conflict confirmation dialog state
     var showCloseConflictConfirm by remember { mutableStateOf(false) }
@@ -671,11 +685,52 @@ fun SettingsTabContent(
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Role: ${currentRole.displayName}",
-                    style = MaterialTheme.typography.bodyMedium
+                    text = "Device Role",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .selectable(
+                                selected = currentRole == UserRole.MASTER,
+                                onClick = { onRoleChange(UserRole.MASTER) },
+                                role = Role.RadioButton
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = currentRole == UserRole.MASTER,
+                            onClick = null
+                        )
+                        Text("Master", modifier = Modifier.padding(start = 8.dp))
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .selectable(
+                                selected = currentRole == UserRole.CLIENT,
+                                onClick = { onRoleChange(UserRole.CLIENT) },
+                                role = Role.RadioButton
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = currentRole == UserRole.CLIENT,
+                            onClick = null
+                        )
+                        Text("Client", modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
             }
         }
 
@@ -782,12 +837,25 @@ fun SettingsTabContent(
                         .fillMaxWidth()
                         .padding(16.dp)
                 ) {
-                    Text(
-                        text = "Client Settings",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(
+                                    color = if (connectedServiceInfo != null) Color(0xFF4CAF50) else Color(0xFFFFEB3B),
+                                    shape = CircleShape
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Client Settings",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = if (connectedServerName != null) "Connected Server: $connectedServerName" else "Not connected to any server",
@@ -870,11 +938,13 @@ fun SettingsTabContent(
                         Text("Download...")
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (isConnected) "Connected to $connectedServerName - Ready to download" else "Disabled: Not connected to a master device",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (!isConnected) {
+                        Text(
+                            text = "Disabled: Not connected to a master device",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -897,7 +967,27 @@ fun SettingsTabContent(
                         enabled = isConnected,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Upload...")
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Upload...")
+                            Box(
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            ) {
+                                Surface(
+                                    color = Color.Red,
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = "$localChangesCount",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (!isConnected) {
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1014,7 +1104,16 @@ fun SettingsTabContent(
                     showDownloadDialog = false
                 }
             },
-            title = { Text("Download Synchronization") },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Download", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Download latest data from ${connectedServerName ?: "master"}'s device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
             text = {
                 Column(
                     modifier = Modifier
@@ -1227,7 +1326,16 @@ fun SettingsTabContent(
                     showUploadDialog = false
                 }
             },
-            title = { Text("Upload Synchronization") },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Upload", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Upload local changes to ${connectedServerName ?: "master"}'s device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
             text = {
                 Column(
                     modifier = Modifier
@@ -1370,7 +1478,11 @@ fun SettingsTabContent(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    Text(if (isUploadListExpanded) "Collapse" else "Expand", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    Icon(
+                                        imageVector = if (isUploadListExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = if (isUploadListExpanded) "Collapse" else "Expand",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
                                 }
 
                                 if (isUploadListExpanded) {
