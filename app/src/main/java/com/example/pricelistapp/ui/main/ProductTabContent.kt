@@ -31,6 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.pricelistapp.data.local.*
 import com.example.pricelistapp.ui.login.UserRole
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -243,16 +248,105 @@ fun ProductTabContent(
             }
         }
 
+        val productId = currentProduct.id
+        var isRefreshing by remember { mutableStateOf(false) }
+        var pullOffset by remember { mutableStateOf(0f) }
+        val maxPull = 120f
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        var currentDown = down
+                        pullOffset = 0f
+                        do {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                val dy = change.position.y - currentDown.position.y
+                                if (dy > 0f) {
+                                    pullOffset = (pullOffset + dy * 0.4f).coerceAtMost(maxPull)
+                                    change.consume()
+                                }
+                                currentDown = change
+                            } else {
+                                if (pullOffset > 50f && !isRefreshing) {
+                                    isRefreshing = true
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val freshP = productDao.getAllProductsWithVariants().find { it.product.id == productId }
+                                        if (freshP != null) {
+                                            withContext(Dispatchers.Main) {
+                                                currentProduct = freshP.product
+                                                currentVariants = freshP.variants
+                                                PendingUploadState.productChanges.changedIds.remove(productId)
+                                                Toast.makeText(context, "Product refreshed from database", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        delay(400L)
+                                        isRefreshing = false
+                                    }
+                                }
+                                pullOffset = 0f
+                                break
+                            }
+                        } while (true)
+                    }
+                }
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 4.dp, top = 8.dp, end = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val productId = currentProduct.id
+                val changeVersion = PendingUploadState.productChanges.version
+                val isRecentlyUpdated = changeVersion >= 0 && PendingUploadState.productChanges.changedIds.contains(productId)
+                if (isRecentlyUpdated && !isEditing) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Changes uploaded for this product by ${PendingUploadState.clientUserName ?: "client"}.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val freshP = productDao.getAllProductsWithVariants().find { it.product.id == productId }
+                                            if (freshP != null) {
+                                                withContext(Dispatchers.Main) {
+                                                    currentProduct = freshP.product
+                                                    currentVariants = freshP.variants
+                                                    PendingUploadState.productChanges.changedIds.remove(productId)
+                                                    Toast.makeText(context, "Product refreshed from database", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                ) {
+                                    Text("Refresh")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Product Info Section (without card outline and smaller padding)
                 item {
                     Column(
@@ -854,6 +948,19 @@ fun ProductTabContent(
                             Text("Delete Product", fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+            }
+
+            if (isRefreshing || pullOffset > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                ) {
+                    LinearProgressIndicator(
+                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 

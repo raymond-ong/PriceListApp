@@ -22,6 +22,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pricelistapp.data.local.*
 import com.example.pricelistapp.ui.login.UserRole
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun BrowseTabContent(
@@ -53,15 +61,38 @@ fun BrowseTabContent(
             ) {
                 val tabs = listOf("Category", "Supplier", "Customer")
                 tabs.forEachIndexed { index, title ->
+                    val badgeCount = when (index) {
+                        1 -> PendingUploadState.supplierChanges.total
+                        2 -> PendingUploadState.customerChanges.total
+                        else -> 0
+                    }
                     Tab(
                         selected = selectedSubTab == index,
                         onClick = { viewModel.selectSubTab(index) },
                         text = {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = title,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                if (badgeCount > 0) {
+                                    val badgeText = if (badgeCount > 9) "9+" else badgeCount.toString()
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color.Red, CircleShape)
+                                            .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
+                                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = badgeText,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     )
                 }
@@ -78,16 +109,39 @@ fun BrowseTabContent(
             ) {
                 val tabs = listOf("Category", "Supplier", "Customer")
                 tabs.forEachIndexed { index, title ->
+                    val badgeCount = when (index) {
+                        1 -> PendingUploadState.supplierChanges.total
+                        2 -> PendingUploadState.customerChanges.total
+                        else -> 0
+                    }
                     Tab(
                         selected = selectedSubTab == index,
                         onClick = { viewModel.selectSubTab(index) },
                         modifier = Modifier.width(tabWidth),
                         text = {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = title,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                if (badgeCount > 0) {
+                                    val badgeText = if (badgeCount > 9) "9+" else badgeCount.toString()
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color.Red, CircleShape)
+                                            .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
+                                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = badgeText,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     )
                 }

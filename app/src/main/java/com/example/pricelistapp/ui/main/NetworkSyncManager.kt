@@ -5,8 +5,11 @@ import android.net.wifi.WifiManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import com.example.pricelistapp.data.local.*
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -155,14 +158,16 @@ class NetworkSyncManager(private val context: Context) {
                         writer.println(jsonResp.toString())
                     }
                     "UPLOAD_ALL" -> {
+                        val clientUser = jsonReq.optString("client_user", "Client User")
                         val dataObj = jsonReq.optJSONObject("data") ?: JSONObject()
-                        val conflictResult = runBlocking { processUploadAll(db, dataObj) }
+                        val conflictResult = runBlocking { processUploadAll(db, dataObj, clientUser) }
                         writer.println(conflictResult.toString())
                     }
                     "UPLOAD_PRODUCT", "UPLOAD_CUSTOMER", "UPLOAD_SUPPLIER" -> {
+                        val clientUser = jsonReq.optString("client_user", "Client User")
                         val dataObj = jsonReq.optJSONObject("data") ?: JSONObject()
                         val masterLastUpdateTime = dataObj.optLong("master_last_update_time", 0L)
-                        val uploadRes = runBlocking { processSingleUpload(db, action, dataObj, masterLastUpdateTime) }
+                        val uploadRes = runBlocking { processSingleUpload(db, action, dataObj, masterLastUpdateTime, clientUser) }
                         writer.println(uploadRes.toString())
                     }
                 }
@@ -244,7 +249,13 @@ class NetworkSyncManager(private val context: Context) {
         }
     }
 
-    private suspend fun processUploadAll(db: AppDatabase, dataObj: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+    private fun showToast(message: String) {
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private suspend fun processUploadAll(db: AppDatabase, dataObj: JSONObject, clientUser: String): JSONObject = withContext(Dispatchers.IO) {
         val prodDao = db.productDao()
         val custDao = db.customerDao()
         val suppDao = db.supplierDao()
@@ -253,14 +264,18 @@ class NetworkSyncManager(private val context: Context) {
         val conflictCustomers = JSONArray()
         val conflictSuppliers = JSONArray()
 
+        val prodList = mutableListOf<Triple<String, Int, String>>()
+        val custList = mutableListOf<Triple<String, Int, String>>()
+        val suppList = mutableListOf<Triple<String, Int, String>>()
+
         // Products
         val prodsArr = dataObj.optJSONArray("products") ?: JSONArray()
         for (i in 0 until prodsArr.length()) {
             val pObj = prodsArr.getJSONObject(i)
             val id = pObj.getString("id")
+            val isDeleted = pObj.optInt("isDeleted", 0)
             val existingP = prodDao.getAllProductsRaw().find { it.id == id }
             if (existingP != null && existingP.localChanges) {
-                // Conflict!
                 val masterPObj = JSONObject().apply {
                     put("id", existingP.id)
                     put("name", existingP.name)
@@ -274,7 +289,6 @@ class NetworkSyncManager(private val context: Context) {
                 }
                 conflictProducts.put(masterPObj)
             } else {
-                // No conflict, update master DB
                 val entity = ProductEntity(
                     id = id,
                     name = pObj.getString("name"),
@@ -282,7 +296,7 @@ class NetworkSyncManager(private val context: Context) {
                     catId = pObj.getString("catId"),
                     supplierId = pObj.getString("supplierId"),
                     lastModifiedDate = pObj.optLong("lastModifiedDate", System.currentTimeMillis()),
-                    isDeleted = pObj.optInt("isDeleted", 0),
+                    isDeleted = isDeleted,
                     lastUpdateDate = pObj.optLong("lastUpdateDate", System.currentTimeMillis()),
                     localChanges = false
                 )
@@ -300,6 +314,7 @@ class NetworkSyncManager(private val context: Context) {
                     )
                     prodDao.insertVariant(vEntity)
                 }
+                prodList.add(Triple(id, isDeleted, "product"))
             }
         }
 
@@ -308,7 +323,8 @@ class NetworkSyncManager(private val context: Context) {
         for (i in 0 until custsArr.length()) {
             val cObj = custsArr.getJSONObject(i)
             val id = cObj.getString("id")
-            val existingC = custsArrRaw(custDao, id) // helper or query
+            val isDeleted = cObj.optInt("isDeleted", 0)
+            val existingC = custsArrRaw(custDao, id)
             if (existingC != null && existingC.localChanges) {
                 val masterCObj = JSONObject().apply {
                     put("id", existingC.id)
@@ -328,11 +344,12 @@ class NetworkSyncManager(private val context: Context) {
                     address = if (cObj.has("address") && !cObj.isNull("address")) cObj.getString("address") else null,
                     contactNum = if (cObj.has("contactNum") && !cObj.isNull("contactNum")) cObj.getString("contactNum") else null,
                     notes = if (cObj.has("notes") && !cObj.isNull("notes")) cObj.getString("notes") else null,
-                    isDeleted = cObj.optInt("isDeleted", 0),
+                    isDeleted = isDeleted,
                     lastUpdateDate = cObj.optLong("lastUpdateDate", System.currentTimeMillis()),
                     localChanges = false
                 )
                 custDao.insertCustomer(entity)
+                custList.add(Triple(id, isDeleted, "customer"))
             }
         }
 
@@ -341,6 +358,7 @@ class NetworkSyncManager(private val context: Context) {
         for (i in 0 until suppsArr.length()) {
             val sObj = suppsArr.getJSONObject(i)
             val id = sObj.getString("id")
+            val isDeleted = sObj.optInt("isDeleted", 0)
             val existingS = suppsArrRaw(suppDao, id)
             if (existingS != null && existingS.localChanges) {
                 val masterSObj = JSONObject().apply {
@@ -361,12 +379,26 @@ class NetworkSyncManager(private val context: Context) {
                     address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
                     contactNum = if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else null,
                     notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
-                    isDeleted = sObj.optInt("isDeleted", 0),
-                    lastUpdateDate = sObj.optLong("lastUpdateDate", System.currentTimeMillis()),
+                    isDeleted = isDeleted,
+                    lastUpdateDate = cObjOptLong(sObj, "lastUpdateDate"), // fallback
                     localChanges = false
                 )
                 suppDao.insertSupplier(entity)
+                suppList.add(Triple(id, isDeleted, "supplier"))
             }
+        }
+
+        if (prodList.isNotEmpty() || custList.isNotEmpty() || suppList.isNotEmpty()) {
+            PendingUploadState.recordUploadAll(clientUser, prodList, custList, suppList)
+            val msg = buildString {
+                append("Received updates from $clientUser: ")
+                val parts = mutableListOf<String>()
+                if (prodList.isNotEmpty()) parts.add("${prodList.size} product changes")
+                if (custList.isNotEmpty()) parts.add("${custList.size} customer changes")
+                if (suppList.isNotEmpty()) parts.add("${suppList.size} supplier changes")
+                append(parts.joinToString(", "))
+            }
+            showToast(msg)
         }
 
         val hasConflicts = conflictProducts.length() > 0 || conflictCustomers.length() > 0 || conflictSuppliers.length() > 0
@@ -382,6 +414,10 @@ class NetworkSyncManager(private val context: Context) {
         }
     }
 
+    private fun cObjOptLong(obj: JSONObject, key: String): Long {
+        return obj.optLong(key, System.currentTimeMillis())
+    }
+
     private suspend fun custsArrRaw(dao: CustomerDao, id: String): CustomerEntity? {
         return dao.getAllCustomersRaw().find { it.id == id }
     }
@@ -390,8 +426,9 @@ class NetworkSyncManager(private val context: Context) {
         return dao.getAllSuppliersRaw().find { it.id == id }
     }
 
-    private suspend fun processSingleUpload(db: AppDatabase, action: String, dataObj: JSONObject, masterLastUpdateTime: Long): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun processSingleUpload(db: AppDatabase, action: String, dataObj: JSONObject, masterLastUpdateTime: Long, clientUser: String): JSONObject = withContext(Dispatchers.IO) {
         val id = dataObj.getString("id")
+        val isDeleted = dataObj.optInt("isDeleted", 0)
         val prodDao = db.productDao()
         val custDao = db.customerDao()
         val suppDao = db.supplierDao()
@@ -435,7 +472,7 @@ class NetworkSyncManager(private val context: Context) {
                     catId = dataObj.getString("catId"),
                     supplierId = dataObj.getString("supplierId"),
                     lastModifiedDate = dataObj.optLong("lastModifiedDate", System.currentTimeMillis()),
-                    isDeleted = dataObj.optInt("isDeleted", 0),
+                    isDeleted = isDeleted,
                     lastUpdateDate = System.currentTimeMillis(),
                     localChanges = false
                 )
@@ -461,7 +498,7 @@ class NetworkSyncManager(private val context: Context) {
                     address = if (dataObj.has("address") && !dataObj.isNull("address")) dataObj.getString("address") else null,
                     contactNum = if (dataObj.has("contactNum") && !dataObj.isNull("contactNum")) dataObj.getString("contactNum") else null,
                     notes = if (dataObj.has("notes") && !dataObj.isNull("notes")) dataObj.getString("notes") else null,
-                    isDeleted = dataObj.optInt("isDeleted", 0),
+                    isDeleted = isDeleted,
                     lastUpdateDate = System.currentTimeMillis(),
                     localChanges = false
                 )
@@ -474,13 +511,21 @@ class NetworkSyncManager(private val context: Context) {
                     address = if (dataObj.has("address") && !dataObj.isNull("address")) dataObj.getString("address") else null,
                     contactNum = if (dataObj.has("contactNum") && !dataObj.isNull("contactNum")) dataObj.getString("contactNum") else null,
                     notes = if (dataObj.has("notes") && !dataObj.isNull("notes")) dataObj.getString("notes") else null,
-                    isDeleted = dataObj.optInt("isDeleted", 0),
+                    isDeleted = isDeleted,
                     lastUpdateDate = System.currentTimeMillis(),
                     localChanges = false
                 )
                 suppDao.insertSupplier(entity)
             }
         }
+
+        PendingUploadState.recordSingle(clientUser, action, id, isDeleted)
+        val entityName = when (action) {
+            "UPLOAD_PRODUCT" -> "product changes"
+            "UPLOAD_CUSTOMER" -> "customer changes"
+            else -> "supplier changes"
+        }
+        showToast("Received $entityName from $clientUser")
 
         JSONObject().apply {
             put("action", action)

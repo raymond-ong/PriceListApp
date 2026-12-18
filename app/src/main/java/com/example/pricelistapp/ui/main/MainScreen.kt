@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import android.net.nsd.NsdServiceInfo
 import androidx.compose.foundation.background
@@ -97,6 +98,19 @@ fun MainScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedProduct?.product?.id, PendingUploadState.productChanges.total) {
+        val currentSelectedId = selectedProduct?.product?.id
+        if (currentSelectedId != null) {
+            if (!PendingUploadState.productChanges.changedIds.contains(currentSelectedId)) {
+                val db = AppDatabase.getInstance(context)
+                val freshP = db.productDao().getAllProductsWithVariants().find { it.product.id == currentSelectedId }
+                if (freshP != null) {
+                    selectedProduct = freshP
+                }
+            }
+        }
+    }
 
     // Clean up server on app exit / destroy
     DisposableEffect(Unit) {
@@ -223,6 +237,7 @@ fun MainScreen(
                                     },
                                     onClick = {
                                         menuExpanded = false
+                                        PendingUploadState.clearAll()
                                         onLogout()
                                     }
                                 )
@@ -261,12 +276,16 @@ fun MainScreen(
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             icon = {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.title,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .scale(iconScale)
+                                val badgeCount = when (tab) {
+                                    MainTab.SEARCH -> PendingUploadState.totalProductCount
+                                    MainTab.BROWSE -> PendingUploadState.totalProductCount + PendingUploadState.supplierChanges.total + PendingUploadState.customerChanges.total
+                                    else -> 0
+                                }
+                                TabIconWithBadge(
+                                    icon = tab.icon,
+                                    title = tab.title,
+                                    count = badgeCount,
+                                    scale = iconScale
                                 )
                             },
                             label = {
@@ -310,9 +329,15 @@ fun MainScreen(
                                     }
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.title
+                                    val badgeCount = when (tab) {
+                                        MainTab.SEARCH -> PendingUploadState.totalProductCount
+                                        MainTab.BROWSE -> PendingUploadState.totalProductCount + PendingUploadState.supplierChanges.total + PendingUploadState.customerChanges.total
+                                        else -> 0
+                                    }
+                                    TabIconWithBadge(
+                                        icon = tab.icon,
+                                        title = tab.title,
+                                        count = badgeCount
                                     )
                                 },
                                 label = {
@@ -1426,6 +1451,7 @@ fun SettingsTabContent(
 
                                     val req = JSONObject().apply {
                                         put("action", "UPLOAD_ALL")
+                                        put("client_user", syncManager.getDeviceFriendlyInfo())
                                         put("data", dataObj)
                                     }
 
@@ -2180,6 +2206,7 @@ suspend fun applyTakeLocal(context: android.content.Context, sInfo: NsdServiceIn
 
     val req = JSONObject().apply {
         put("action", action)
+        put("client_user", syncManager.getDeviceFriendlyInfo())
         put("data", dataObj)
     }
 
@@ -2212,4 +2239,35 @@ suspend fun applyTakeLocal(context: android.content.Context, sInfo: NsdServiceIn
     }
     errorResult
 }
+
+@Composable
+fun TabIconWithBadge(icon: ImageVector, title: String, count: Int, scale: Float = 1f) {
+    Box(modifier = Modifier.size(24.dp).scale(scale)) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            modifier = Modifier.matchParentSize()
+        )
+        if (count > 0) {
+            val badgeText = if (count > 9) "9+" else count.toString()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = (-6).dp)
+                    .background(Color.Red, CircleShape)
+                    .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
+                    .padding(horizontal = 3.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = badgeText,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 

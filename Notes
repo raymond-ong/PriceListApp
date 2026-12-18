@@ -553,5 +553,37 @@ Please have the same confirmation as Download window if the user closes the Uplo
 
 
 [14A] Bugfixes:
-Please help me implement minor bugfixes:
-1. 
+Please help me implement bugfixes:
+1. The Add Product function does not seem to work in the tablet mode.
+I did not check the actual database if it was saved to Database, but after I saved the New Product, I cannot find it in the UI.
+
+2. In Tablet Mode, the 3 tabs inside Browse are too big (Category, Customer, Supplier). Please ensure that the tabs only use enough space So that I don't need to scroll left/right.
+
+
+[15] Pull down to refresh:
+1. I would like to refactor how the master device accepts changes from client uploads. Please let me know if a database schema is needed to implement this (to track number of changes that are not yet reflected in the UI). Don't implement it just yet, let's talk about the design first.
+When the master device accepts changes from the client, do not automatically update the master device card list just yet. Just display a toast notification indicating how many products, suppliers and customers got updated / added/ deleted from xxx user. Just total the number of changes for product/supplier/customer separately. E.g. if 1 product was added and 1 product was deleted, show "2" product changes.
+For Product related changes, please show a red badge in the Search and Browse Navigation Bar icons plus the number of changes. If the number of changes is more than 9, just show 9+ since the space is limited.
+For the card list inside the Search View, add reddish label on top to indicate that N Product changes were made, and ask the user to pull down the card list to refresh.
+Once the user pulls down the card list, refresh the card list and remove the red badge from the Search and Browse Navigation bar items, as well as the red label on top of the Search View (as well as the Browse View, which I will discuss next).
+Please do something similar to the Browse -> Category View. Show a red label to indicate that N Product changes were made, and ask the user to pull down the card list to refresh.
+Pulling down the card list updates the Card List Data and also removes the red badge in the Search and Browse Navigation Item, as well as the red label from the Search View and Browse View.
+
+For the tablet view, in case the Product Detail of a recently updated product is being shown in Read Only mode, add a red label on top of the Product Detail View as well to let the user know that there are changes uploaded and ask the user to pull down to refresh. If the user pulls down the Product Detail View, 
+
+For the mobile phone view, 
+
+Please do the same for Customer changes and Supplier chages.
+a. Show a toast notification
+For UPLOAD_ALL action, just merge the message to the toast notification in showing the number of product changes.
+For individual Customer and Supplier conflictg resolution, show 1 notication each for "UPLOAD_CUSTOMER" or "UPLOAD_SUPPLIER" actions. Please include the client user in the Toast Notification.
+For the red badge, please show a red badge in the Browse Naviation Item, with a number indicating the number of changes done on the Supplier + Customer.
+
+
+If the master user ignores the red badge and never pulls down the corresponding card list, then another upload was performed by a client user, increase the badge count / red label in views accordingly (do not reset counts to 0)
+
+If the user logs out then logs in again, since the login action I mentioned last to you must get fresh set of data from SQLite database, all red badges should not show anymore since the UI is already showing the latest data across the board.
+
+Please make the Pull down to refresh feature from all views permanent regardless if there were recent uploads detected or not - it should fetch fresh set of data from the database.
+This refresh must not reset the filter applied, but the pagingation can be reset back to Page 1.
+
