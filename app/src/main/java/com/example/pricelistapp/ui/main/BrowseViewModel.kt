@@ -95,19 +95,7 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             ProductEventBus.events.collect {
-                loadAllData()
-                val cat = _selectedCategory.value
-                if (cat != null) {
-                    _drilldownProducts.value = productDao.getProductsByCategoryId(cat.id)
-                }
-                val sup = _selectedSupplier.value
-                if (sup != null) {
-                    _drilldownProducts.value = productDao.getProductsBySupplierId(sup.id)
-                }
-                val cust = _selectedCustomer.value
-                if (cust != null) {
-                    _drilldownProducts.value = productDao.getProductsByCustomerId(cust.id)
-                }
+                // Do not auto-reload lists on client upload until pull-down-to-refresh
             }
         }
     }
@@ -171,6 +159,21 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
         _selectedCustomer.value = null
         _drilldownProducts.value = emptyList()
         _drilldownCurrentPage.value = 1
+    }
+
+    fun refreshCategories() {
+        loadAllData()
+        PendingUploadState.clearProducts()
+    }
+
+    fun refreshSuppliers() {
+        loadAllData()
+        PendingUploadState.supplierChanges.clear()
+    }
+
+    fun refreshCustomers() {
+        loadAllData()
+        PendingUploadState.customerChanges.clear()
     }
 
     fun setDrilldownPage(page: Int) {
@@ -249,36 +252,36 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
     private fun filterCategories(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            _filteredCategories.value = allCategories.sortedByDescending { it.id }.take(20)
+            _filteredCategories.value = allCategories.sortedBy { it.name.lowercase() }
         } else {
             val tokens = trimmed.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
             _filteredCategories.value = allCategories.filter { cat ->
                 matchTokens(listOf(cat.name, cat.description ?: ""), tokens)
-            }.sortedByDescending { it.id }
+            }.sortedBy { it.name.lowercase() }
         }
     }
 
     private fun filterSuppliers(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            _filteredSuppliers.value = allSuppliers.sortedByDescending { it.id }.take(20)
+            _filteredSuppliers.value = allSuppliers.sortedBy { it.name.lowercase() }
         } else {
             val tokens = trimmed.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
             _filteredSuppliers.value = allSuppliers.filter { sup ->
                 matchTokens(listOf(sup.name, sup.address ?: "", sup.contactNum ?: "", sup.notes ?: ""), tokens)
-            }.sortedByDescending { it.id }
+            }.sortedBy { it.name.lowercase() }
         }
     }
 
     private fun filterCustomers(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            _filteredCustomers.value = allCustomers.sortedByDescending { it.id }.take(20)
+            _filteredCustomers.value = allCustomers.sortedBy { it.name.lowercase() }
         } else {
             val tokens = trimmed.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
             _filteredCustomers.value = allCustomers.filter { cust ->
                 matchTokens(listOf(cust.name, cust.address ?: "", cust.contactNum ?: "", cust.notes ?: ""), tokens)
-            }.sortedByDescending { it.id }
+            }.sortedBy { it.name.lowercase() }
         }
     }
 

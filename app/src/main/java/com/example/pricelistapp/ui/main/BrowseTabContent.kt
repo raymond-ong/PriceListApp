@@ -28,6 +28,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -62,6 +67,7 @@ fun BrowseTabContent(
                 val tabs = listOf("Category", "Supplier", "Customer")
                 tabs.forEachIndexed { index, title ->
                     val badgeCount = when (index) {
+                        0 -> PendingUploadState.productChanges.total
                         1 -> PendingUploadState.supplierChanges.total
                         2 -> PendingUploadState.customerChanges.total
                         else -> 0
@@ -70,7 +76,10 @@ fun BrowseTabContent(
                         selected = selectedSubTab == index,
                         onClick = { viewModel.selectSubTab(index) },
                         text = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
                                     text = title,
                                     fontWeight = FontWeight.Bold,
@@ -80,7 +89,7 @@ fun BrowseTabContent(
                                     val badgeText = if (badgeCount > 9) "9+" else badgeCount.toString()
                                     Box(
                                         modifier = Modifier
-                                            .background(Color.Red, CircleShape)
+                                            .background(Color(0xFFD32F2F), CircleShape)
                                             .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
                                             .padding(horizontal = 3.dp, vertical = 1.dp),
                                         contentAlignment = Alignment.Center
@@ -99,7 +108,7 @@ fun BrowseTabContent(
             }
         } else {
             val screenWidth = configuration.screenWidthDp.dp
-            val tabWidth = maxOf(screenWidth / 3, 120.dp)
+            val tabWidth = maxOf(screenWidth / 3, 125.dp)
             ScrollableTabRow(
                 selectedTabIndex = selectedSubTab,
                 edgePadding = 0.dp,
@@ -110,6 +119,7 @@ fun BrowseTabContent(
                 val tabs = listOf("Category", "Supplier", "Customer")
                 tabs.forEachIndexed { index, title ->
                     val badgeCount = when (index) {
+                        0 -> PendingUploadState.productChanges.total
                         1 -> PendingUploadState.supplierChanges.total
                         2 -> PendingUploadState.customerChanges.total
                         else -> 0
@@ -119,7 +129,11 @@ fun BrowseTabContent(
                         onClick = { viewModel.selectSubTab(index) },
                         modifier = Modifier.width(tabWidth),
                         text = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            ) {
                                 Text(
                                     text = title,
                                     fontWeight = FontWeight.Bold,
@@ -129,7 +143,7 @@ fun BrowseTabContent(
                                     val badgeText = if (badgeCount > 9) "9+" else badgeCount.toString()
                                     Box(
                                         modifier = Modifier
-                                            .background(Color.Red, CircleShape)
+                                            .background(Color(0xFFD32F2F), CircleShape)
                                             .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
                                             .padding(horizontal = 3.dp, vertical = 1.dp),
                                         contentAlignment = Alignment.Center
@@ -203,7 +217,39 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
     val categories by viewModel.filteredCategories.collectAsState()
     var isFocused by remember { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isRefreshing by remember { mutableStateOf(false) }
+    var pullOffset by remember { mutableStateOf(0f) }
+    val maxPull = 150f
+
     Column(modifier = Modifier.fillMaxSize()) {
+        if (PendingUploadState.productChanges.total > 0) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clickable {
+                        viewModel.refreshCategories()
+                        Toast.makeText(context, "Category card list updated successfully", Toast.LENGTH_SHORT).show()
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${PendingUploadState.productChanges.total} Product changes were made by ${PendingUploadState.clientUserName ?: "client"}. Pull down or tap here to refresh.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         Text(
             text = "Search categories (300ms debounce)",
             style = MaterialTheme.typography.labelMedium,
@@ -233,33 +279,83 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                val label = if (query.isBlank()) "Last ${categories.size} categories" else "${categories.size} categories found"
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            if (categories.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("No categories found.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                .fillMaxWidth()
+                .pointerInput(listState) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        var currentDown = down
+                        pullOffset = 0f
+                        do {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                val dy = change.position.y - currentDown.position.y
+                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                                if (dy > 0f && isAtTop) {
+                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
+                                    change.consume()
+                                }
+                                currentDown = change
+                            } else {
+                                if (pullOffset > 90f && !isRefreshing) {
+                                    isRefreshing = true
+                                    coroutineScope.launch {
+                                        viewModel.refreshCategories()
+                                        Toast.makeText(context, "Category card list updated successfully", Toast.LENGTH_SHORT).show()
+                                        delay(400L)
+                                        isRefreshing = false
+                                    }
+                                }
+                                pullOffset = 0f
+                                break
+                            }
+                        } while (true)
                     }
                 }
-            } else {
-                itemsIndexed(categories) { index, cat ->
-                    CategoryCard(index = index + 1, category = cat, onClick = { viewModel.selectCategory(cat) })
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    val label = if (query.isBlank()) "All ${categories.size} categories" else "${categories.size} categories found"
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+
+                if (categories.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text("No categories found.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    itemsIndexed(categories) { index, cat ->
+                        CategoryCard(index = index + 1, category = cat, onClick = { viewModel.selectCategory(cat) })
+                    }
+                }
+            }
+
+            if (isRefreshing || pullOffset > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                ) {
+                    LinearProgressIndicator(
+                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -422,7 +518,39 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
     val suppliers by viewModel.filteredSuppliers.collectAsState()
     var isFocused by remember { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isRefreshing by remember { mutableStateOf(false) }
+    var pullOffset by remember { mutableStateOf(0f) }
+    val maxPull = 150f
+
     Column(modifier = Modifier.fillMaxSize()) {
+        if (PendingUploadState.supplierChanges.total > 0) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clickable {
+                        viewModel.refreshSuppliers()
+                        Toast.makeText(context, "Supplier card list updated successfully", Toast.LENGTH_SHORT).show()
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${PendingUploadState.supplierChanges.total} Supplier changes were made by ${PendingUploadState.clientUserName ?: "client"}. Pull down or tap here to refresh.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         Text(
             text = "Search suppliers (300ms debounce)",
             style = MaterialTheme.typography.labelMedium,
@@ -451,31 +579,83 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                val label = if (query.isBlank()) "Last ${suppliers.size} suppliers" else "${suppliers.size} suppliers found"
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            if (suppliers.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("No suppliers found.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(listState) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        var currentDown = down
+                        pullOffset = 0f
+                        do {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                val dy = change.position.y - currentDown.position.y
+                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                                if (dy > 0f && isAtTop) {
+                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
+                                    change.consume()
+                                }
+                                currentDown = change
+                            } else {
+                                if (pullOffset > 90f && !isRefreshing) {
+                                    isRefreshing = true
+                                    coroutineScope.launch {
+                                        viewModel.refreshSuppliers()
+                                        Toast.makeText(context, "Supplier card list updated successfully", Toast.LENGTH_SHORT).show()
+                                        delay(400L)
+                                        isRefreshing = false
+                                    }
+                                }
+                                pullOffset = 0f
+                                break
+                            }
+                        } while (true)
                     }
                 }
-            } else {
-                itemsIndexed(suppliers) { index, sup ->
-                    SupplierCard(index = index + 1, supplier = sup, onClick = { viewModel.selectSupplier(sup) })
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    val label = if (query.isBlank()) "All ${suppliers.size} suppliers" else "${suppliers.size} suppliers found"
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+
+                if (suppliers.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text("No suppliers found.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    itemsIndexed(suppliers) { index, sup ->
+                        SupplierCard(index = index + 1, supplier = sup, onClick = { viewModel.selectSupplier(sup) })
+                    }
+                }
+            }
+
+            if (isRefreshing || pullOffset > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                ) {
+                    LinearProgressIndicator(
+                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -773,7 +953,39 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
     val customers by viewModel.filteredCustomers.collectAsState()
     var isFocused by remember { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isRefreshing by remember { mutableStateOf(false) }
+    var pullOffset by remember { mutableStateOf(0f) }
+    val maxPull = 150f
+
     Column(modifier = Modifier.fillMaxSize()) {
+        if (PendingUploadState.customerChanges.total > 0) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clickable {
+                        viewModel.refreshCustomers()
+                        Toast.makeText(context, "Customer card list updated successfully", Toast.LENGTH_SHORT).show()
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${PendingUploadState.customerChanges.total} Customer changes were made by ${PendingUploadState.clientUserName ?: "client"}. Pull down or tap here to refresh.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         Text(
             text = "Search customers (300ms debounce)",
             style = MaterialTheme.typography.labelMedium,
@@ -802,31 +1014,83 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                val label = if (query.isBlank()) "Last ${customers.size} customers" else "${customers.size} customers found"
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            if (customers.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("No customers found.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(listState) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        var currentDown = down
+                        pullOffset = 0f
+                        do {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                val dy = change.position.y - currentDown.position.y
+                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                                if (dy > 0f && isAtTop) {
+                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
+                                    change.consume()
+                                }
+                                currentDown = change
+                            } else {
+                                if (pullOffset > 90f && !isRefreshing) {
+                                    isRefreshing = true
+                                    coroutineScope.launch {
+                                        viewModel.refreshCustomers()
+                                        Toast.makeText(context, "Customer card list updated successfully", Toast.LENGTH_SHORT).show()
+                                        delay(400L)
+                                        isRefreshing = false
+                                    }
+                                }
+                                pullOffset = 0f
+                                break
+                            }
+                        } while (true)
                     }
                 }
-            } else {
-                itemsIndexed(customers) { index, cust ->
-                    CustomerCard(index = index + 1, customer = cust, onClick = { viewModel.selectCustomer(cust) })
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    val label = if (query.isBlank()) "All ${customers.size} customers" else "${customers.size} customers found"
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+
+                if (customers.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text("No customers found.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    itemsIndexed(customers) { index, cust ->
+                        CustomerCard(index = index + 1, customer = cust, onClick = { viewModel.selectCustomer(cust) })
+                    }
+                }
+            }
+
+            if (isRefreshing || pullOffset > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                ) {
+                    LinearProgressIndicator(
+                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

@@ -90,9 +90,8 @@ fun SearchTabContent(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .clickable {
-                        viewModel.loadProducts()
+                        viewModel.refresh()
                         viewModel.firstPage()
-                        PendingUploadState.clearProducts()
                         Toast.makeText(context, "Card list updated successfully", Toast.LENGTH_SHORT).show()
                     }
             ) {
@@ -192,9 +191,8 @@ fun SearchTabContent(
                                 if (pullOffset > 90f && !isRefreshing) {
                                     isRefreshing = true
                                     coroutineScope.launch {
-                                        viewModel.loadProducts()
+                                        viewModel.refresh()
                                         viewModel.firstPage()
-                                        PendingUploadState.clearProducts()
                                         Toast.makeText(context, "Card list updated successfully", Toast.LENGTH_SHORT).show()
                                         delay(400L)
                                         isRefreshing = false

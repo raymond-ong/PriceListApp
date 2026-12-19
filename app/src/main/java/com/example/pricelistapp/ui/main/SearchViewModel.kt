@@ -56,7 +56,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             ProductEventBus.events.collect {
-                loadProducts()
+                // Do not auto-reload on client upload until pull-down-to-refresh
             }
         }
     }
@@ -66,6 +66,11 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             allProducts = productDao.getAllProductsWithVariants()
             filterAndSortProducts(_searchQuery.value)
         }
+    }
+
+    fun refresh() {
+        loadProducts()
+        PendingUploadState.clearProducts()
     }
 
     fun updateSearchQuery(query: String) {
