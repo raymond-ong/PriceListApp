@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -267,16 +268,17 @@ fun ProductTabContent(
             }
         }
 
+        val listState = rememberLazyListState()
         val productId = currentProduct.id
         var isRefreshing by remember { mutableStateOf(false) }
         var pullOffset by remember { mutableStateOf(0f) }
-        val maxPull = 120f
+        val maxPull = 150f
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .pointerInput(Unit) {
+                .pointerInput(listState) {
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
                         var currentDown = down
@@ -286,13 +288,14 @@ fun ProductTabContent(
                             val change = event.changes.firstOrNull() ?: break
                             if (change.pressed) {
                                 val dy = change.position.y - currentDown.position.y
-                                if (dy > 0f) {
-                                    pullOffset = (pullOffset + dy * 0.4f).coerceAtMost(maxPull)
+                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                                if (dy > 0f && isAtTop) {
+                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
                                     change.consume()
                                 }
                                 currentDown = change
                             } else {
-                                if (pullOffset > 50f && !isRefreshing) {
+                                if (pullOffset > 90f && !isRefreshing) {
                                     isRefreshing = true
                                     coroutineScope.launch(Dispatchers.IO) {
                                         val freshP = productDao.getAllProductsWithVariants().find { it.product.id == productId }
@@ -316,6 +319,7 @@ fun ProductTabContent(
                 }
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 4.dp, top = 8.dp, end = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)

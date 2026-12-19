@@ -76,7 +76,7 @@ fun SearchTabContent(
     val coroutineScope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var pullOffset by remember { mutableStateOf(0f) }
-    val maxPull = 120f
+    val maxPull = 150f
 
     Column(
         modifier = Modifier
@@ -184,12 +184,12 @@ fun SearchTabContent(
                                 val dy = change.position.y - currentDown.position.y
                                 val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                                 if (dy > 0f && isAtTop) {
-                                    pullOffset = (pullOffset + dy * 0.4f).coerceAtMost(maxPull)
+                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
                                     change.consume()
                                 }
                                 currentDown = change
                             } else {
-                                if (pullOffset > 50f && !isRefreshing) {
+                                if (pullOffset > 90f && !isRefreshing) {
                                     isRefreshing = true
                                     coroutineScope.launch {
                                         viewModel.loadProducts()
