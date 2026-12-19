@@ -94,6 +94,7 @@ fun ProductTabContent(
     val productDao = remember { db.productDao() }
     val supplierDao = remember { db.supplierDao() }
     val customerDao = remember { db.customerDao() }
+    val categoryDao = remember { db.categoryDao() }
 
     var isEditing by remember { mutableStateOf(false) }
     var currentProduct by remember { mutableStateOf(productWithVariants.product) }
@@ -104,6 +105,14 @@ fun ProductTabContent(
             currentProduct = productWithVariants.product
             currentVariants = productWithVariants.variants
             isEditing = false
+        }
+    }
+
+    var categoryName by remember { mutableStateOf("Loading category...") }
+    LaunchedEffect(currentProduct.catId) {
+        withContext(Dispatchers.IO) {
+            val cat = categoryDao.getCategoryById(currentProduct.catId)
+            categoryName = cat?.name ?: "Unknown Category"
         }
     }
 
@@ -130,6 +139,7 @@ fun ProductTabContent(
 
     var editedName by remember { mutableStateOf(currentProduct.name) }
     var editedDescription by remember { mutableStateOf(currentProduct.description ?: "") }
+    var selectedCategoryForEdit by remember { mutableStateOf<CategoryEntity?>(null) }
     var selectedSupplierForEdit by remember { mutableStateOf<SupplierEntity?>(null) }
     var editedVariants by remember { mutableStateOf<List<EditVariantState>>(emptyList()) }
 
@@ -150,15 +160,17 @@ fun ProductTabContent(
 
     var initialEditedName by remember { mutableStateOf("") }
     var initialEditedDescription by remember { mutableStateOf("") }
+    var initialCategoryId by remember { mutableStateOf("") }
     var initialSupplierId by remember { mutableStateOf("") }
     var initialEditedVariants by remember { mutableStateOf<List<EditVariantState>>(emptyList()) }
 
-    // Load initial supplier and variants into edit state when editing starts
+    // Load initial category, supplier and variants into edit state when editing starts
     LaunchedEffect(isEditing) {
         if (isEditing) {
             editedName = currentProduct.name
             editedDescription = currentProduct.description ?: ""
             withContext(Dispatchers.IO) {
+                val cat = categoryDao.getCategoryById(currentProduct.catId)
                 val sup = productDao.getSupplierById(currentProduct.supplierId)
                 val notes = productDao.getNotesForProduct(currentProduct.id)
                 val vList = currentVariants.map { v ->
@@ -184,11 +196,13 @@ fun ProductTabContent(
                     )
                 }
                 withContext(Dispatchers.Main) {
+                    selectedCategoryForEdit = cat
                     selectedSupplierForEdit = sup
                     editedVariants = vList
                     editedNotes = notes
                     initialEditedName = currentProduct.name
                     initialEditedDescription = currentProduct.description ?: ""
+                    initialCategoryId = currentProduct.catId
                     initialSupplierId = currentProduct.supplierId
                     initialEditedVariants = vList
                 }
@@ -196,7 +210,12 @@ fun ProductTabContent(
         }
     }
 
-    // Dialog states for editing supplier and customer
+    // Dialog states for editing category, supplier and customer
+    var showCategorySearchDialog by remember { mutableStateOf(false) }
+    var showNewCategoryDialog by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
+    var categoryError by remember { mutableStateOf<String?>(null) }
+
     var showSupplierSearchDialog by remember { mutableStateOf(false) }
     var showNewSupplierDialog by remember { mutableStateOf(false) }
     var newSupplierName by remember { mutableStateOf("") }
@@ -373,6 +392,50 @@ fun ProductTabContent(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
 
+                                // Category Dropdown in Edit Mode
+                                Text("Category", style = MaterialTheme.typography.labelLarge)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedCard(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { showCategorySearchDialog = true },
+                                        colors = CardDefaults.outlinedCardColors()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = selectedCategoryForEdit?.name ?: "Select Category...",
+                                                color = if (selectedCategoryForEdit != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Category")
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            newCategoryName = ""
+                                            categoryError = null
+                                            showNewCategoryDialog = true
+                                        },
+                                        colors = IconButtonDefaults.iconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer
+                                        )
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = "Add Category")
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(12.dp))
+
                                 // Supplier Dropdown in Edit Mode
                                 Text("Primary Supplier", style = MaterialTheme.typography.labelLarge)
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -437,6 +500,23 @@ fun ProductTabContent(
                             Spacer(modifier = Modifier.height(8.dp))
 
                             if (!isEditing) {
+                                // Category
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Category: ",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = categoryName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+
                                 // Supplier
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -978,6 +1058,7 @@ fun ProductTabContent(
                         onClick = {
                             val hasChanges = editedName.trim() != initialEditedName.trim() ||
                                     editedDescription.trim() != initialEditedDescription.trim() ||
+                                    selectedCategoryForEdit?.id != initialCategoryId ||
                                     selectedSupplierForEdit?.id != initialSupplierId ||
                                     editedVariants != initialEditedVariants
                             if (hasChanges) {
@@ -1010,6 +1091,12 @@ fun ProductTabContent(
                                     }
                                     return@launch
                                 }
+                                if (selectedCategoryForEdit == null) {
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, "Please select a category", Toast.LENGTH_SHORT).show()
+                                    }
+                                    return@launch
+                                }
                                 if (selectedSupplierForEdit == null) {
                                     withContext(Dispatchers.Main) {
                                         Toast.makeText(context, "Please select a supplier", Toast.LENGTH_SHORT).show()
@@ -1017,6 +1104,8 @@ fun ProductTabContent(
                                     return@launch
                                 }
 
+                                val oldCat = categoryDao.getCategoryById(currentProduct.catId)
+                                val oldCatName = oldCat?.name ?: "Unknown"
                                 val oldSup = productDao.getSupplierById(currentProduct.supplierId)
                                 val oldSupName = oldSup?.name ?: "Unknown"
                                 val oldNotes = productDao.getNotesForProduct(currentProduct.id)
@@ -1027,10 +1116,13 @@ fun ProductTabContent(
                                 val auditChanges = generateAuditChanges(
                                     oldProduct = currentProduct,
                                     oldVariants = currentVariants,
+                                    oldCatName = oldCatName,
                                     oldSupplierName = oldSupName,
                                     oldNotes = oldNotes,
                                     newProductName = trimmedName,
                                     newDescription = editedDescription.trim().ifEmpty { null },
+                                    newCategoryId = selectedCategoryForEdit!!.id,
+                                    newCategoryName = selectedCategoryForEdit!!.name,
                                     newSupplierId = selectedSupplierForEdit!!.id,
                                     newSupplierName = selectedSupplierForEdit!!.name,
                                     newVariants = editedVariants,
@@ -1062,6 +1154,7 @@ fun ProductTabContent(
                                 val updatedProduct = currentProduct.copy(
                                     name = trimmedName,
                                     description = editedDescription.trim().ifEmpty { null },
+                                    catId = selectedCategoryForEdit!!.id,
                                     supplierId = selectedSupplierForEdit!!.id,
                                     lastModifiedDate = now,
                                     lastUpdateDate = now,
@@ -1136,6 +1229,7 @@ fun ProductTabContent(
                                 withContext(Dispatchers.Main) {
                                     currentProduct = updatedProduct
                                     currentVariants = savedVariants
+                                    categoryName = selectedCategoryForEdit?.name ?: "Unknown Category"
                                     supplierName = selectedSupplierForEdit?.name ?: "Unknown Supplier"
                                     isEditing = false
                                     ProductEventBus.notifyProductChanged()
@@ -1178,6 +1272,223 @@ fun ProductTabContent(
             dismissButton = {
                 TextButton(onClick = { showDiscardConfirmationDialog = false }) {
                     Text("Continue Editing")
+                }
+            }
+        )
+    }
+
+    // --- Category Search Dialog ---
+    if (showCategorySearchDialog) {
+        val categoriesFlow = remember { categoryDao.getAllCategories() }
+        val categories by categoriesFlow.collectAsState(initial = emptyList())
+        var searchQuery by remember { mutableStateOf("") }
+        var debouncedQuery by remember { mutableStateOf("") }
+        var recentCategories by remember { mutableStateOf<List<CategoryEntity>>(emptyList()) }
+        val focusRequester = remember { FocusRequester() }
+
+        LaunchedEffect(Unit) {
+            recentCategories = categoryDao.getRecentCategories()
+            focusRequester.requestFocus()
+        }
+
+        LaunchedEffect(searchQuery) {
+            delay(300)
+            debouncedQuery = searchQuery
+        }
+
+        val displayedCategories = remember(debouncedQuery, categories, recentCategories) {
+            if (debouncedQuery.isBlank()) {
+                recentCategories
+            } else {
+                categories.filter { matchesFuzzy(debouncedQuery, it.name) }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showCategorySearchDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            title = { Text("Select Category") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
+                        placeholder = { Text("Fuzzy search categories...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    if (debouncedQuery.isNotBlank() && displayedCategories.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 80.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val trimmed = debouncedQuery.trim()
+                                        val existing = categoryDao.findCategoryByName(trimmed)
+                                        val cat = existing ?: CategoryEntity(name = trimmed)
+                                        if (existing == null) {
+                                            categoryDao.insertCategory(cat)
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            selectedCategoryForEdit = cat
+                                            showCategorySearchDialog = false
+                                            Toast.makeText(context, "Category selected", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddCircle,
+                                    contentDescription = null,
+                                    tint = greenColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add \"$debouncedQuery\" to Database?", color = greenColor, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    } else if (displayedCategories.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 80.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("No categories found", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        if (debouncedQuery.isBlank()) {
+                            Text("Recent Categories:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            displayedCategories.forEach { cat ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedCategoryForEdit = cat
+                                            showCategorySearchDialog = false
+                                        },
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surface
+                                    ),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Category,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = cat.name,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCategorySearchDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    // --- New Category Dialog ---
+    if (showNewCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewCategoryDialog = false },
+            title = { Text("New Category") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newCategoryName,
+                        onValueChange = {
+                            newCategoryName = it
+                            categoryError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Category Name") },
+                        singleLine = true,
+                        isError = categoryError != null
+                    )
+                    if (categoryError != null) {
+                        Text(
+                            text = categoryError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val trimmed = newCategoryName.trim()
+                            if (trimmed.isEmpty()) {
+                                withContext(Dispatchers.Main) { categoryError = "Category name cannot be empty" }
+                                return@launch
+                            }
+                            val existing = categoryDao.findCategoryByName(trimmed)
+                            if (existing != null) {
+                                withContext(Dispatchers.Main) { categoryError = "Category already exists" }
+                                return@launch
+                            }
+                            val cat = CategoryEntity(name = trimmed)
+                            categoryDao.insertCategory(cat)
+                            withContext(Dispatchers.Main) {
+                                selectedCategoryForEdit = cat
+                                showNewCategoryDialog = false
+                                Toast.makeText(context, "Category added successfully", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text("Add")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewCategoryDialog = false }) {
+                    Text("Cancel")
                 }
             }
         )
@@ -1761,10 +2072,13 @@ fun ProductTabContent(
 suspend fun generateAuditChanges(
     oldProduct: ProductEntity,
     oldVariants: List<ProductVariantEntity>,
+    oldCatName: String,
     oldSupplierName: String,
     oldNotes: List<ProductNoteEntity>,
     newProductName: String,
     newDescription: String?,
+    newCategoryId: String,
+    newCategoryName: String,
     newSupplierId: String,
     newSupplierName: String,
     newVariants: List<EditVariantState>,
@@ -1775,6 +2089,10 @@ suspend fun generateAuditChanges(
 
     if (oldProduct.name != newProductName) {
         changes.add(AuditChangeRecord(fieldName = "Product Name", prevValue = oldProduct.name, newValue = newProductName))
+    }
+
+    if (oldProduct.catId != newCategoryId) {
+        changes.add(AuditChangeRecord(fieldName = "Category", prevValue = oldCatName, newValue = newCategoryName))
     }
 
     val oldDesc = oldProduct.description ?: ""

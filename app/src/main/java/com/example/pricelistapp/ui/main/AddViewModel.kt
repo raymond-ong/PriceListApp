@@ -302,6 +302,9 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
 
             val auditChanges = mutableListOf<AuditChangeRecord>()
             auditChanges.add(AuditChangeRecord(fieldName = "Product Name", prevValue = null, newValue = trimmedName))
+            if (selectedCategory != null) {
+                auditChanges.add(AuditChangeRecord(fieldName = "Category", prevValue = null, newValue = selectedCategory!!.name))
+            }
             if (description.isNotBlank()) {
                 auditChanges.add(AuditChangeRecord(fieldName = "Description", prevValue = null, newValue = description))
             }
