@@ -49,115 +49,57 @@ fun BrowseTabContent(
     val selectedSupplier by viewModel.selectedSupplier.collectAsState()
     val selectedCustomer by viewModel.selectedCustomer.collectAsState()
 
-    val configuration = LocalConfiguration.current
-    val isTenInchTablet = configuration.smallestScreenWidthDp >= 720
+
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
-        if (isTenInchTablet) {
-            TabRow(
-                selectedTabIndex = selectedSubTab,
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.primary
-            ) {
-                val tabs = listOf("Category", "Supplier", "Customer")
-                tabs.forEachIndexed { index, title ->
-                    val badgeCount = when (index) {
-                        0 -> PendingUploadState.productChanges.total
-                        1 -> PendingUploadState.supplierChanges.total
-                        2 -> PendingUploadState.customerChanges.total
-                        else -> 0
-                    }
-                    Tab(
-                        selected = selectedSubTab == index,
-                        onClick = { viewModel.selectSubTab(index) },
-                        text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = title,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                if (badgeCount > 0) {
-                                    val badgeText = if (badgeCount > 9) "9+" else badgeCount.toString()
-                                    Box(
-                                        modifier = Modifier
-                                            .background(Color(0xFFD32F2F), CircleShape)
-                                            .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
-                                            .padding(horizontal = 3.dp, vertical = 1.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = badgeText,
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            val tabs = listOf("Category", "Supplier", "Customer")
+            tabs.forEachIndexed { index, title ->
+                val badgeCount = when (index) {
+                    0 -> PendingUploadState.productChanges.total
+                    1 -> PendingUploadState.supplierChanges.total
+                    2 -> PendingUploadState.customerChanges.total
+                    else -> 0
                 }
-            }
-        } else {
-            val screenWidth = configuration.screenWidthDp.dp
-            val tabWidth = maxOf(screenWidth / 3, 125.dp)
-            ScrollableTabRow(
-                selectedTabIndex = selectedSubTab,
-                edgePadding = 0.dp,
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.primary
-            ) {
-                val tabs = listOf("Category", "Supplier", "Customer")
-                tabs.forEachIndexed { index, title ->
-                    val badgeCount = when (index) {
-                        0 -> PendingUploadState.productChanges.total
-                        1 -> PendingUploadState.supplierChanges.total
-                        2 -> PendingUploadState.customerChanges.total
-                        else -> 0
-                    }
-                    Tab(
-                        selected = selectedSubTab == index,
+                val isSelected = selectedSubTab == index
+
+                if (isSelected) {
+                    Button(
                         onClick = { viewModel.selectSubTab(index) },
-                        modifier = Modifier.width(tabWidth),
-                        text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            ) {
-                                Text(
-                                    text = title,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                if (badgeCount > 0) {
-                                    val badgeText = if (badgeCount > 9) "9+" else badgeCount.toString()
-                                    Box(
-                                        modifier = Modifier
-                                            .background(Color(0xFFD32F2F), CircleShape)
-                                            .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
-                                            .padding(horizontal = 3.dp, vertical = 1.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = badgeText,
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    )
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        BrowseTabButtonContent(title = title, badgeCount = badgeCount)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { viewModel.selectSubTab(index) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            containerColor = Color.Transparent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        BrowseTabButtonContent(title = title, badgeCount = badgeCount)
+                    }
                 }
             }
         }
@@ -944,6 +886,39 @@ fun EditSupplierDialog(
             }
         }
     )
+}
+
+@Composable
+fun BrowseTabButtonContent(title: String, badgeCount: Int) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.padding(end = 4.dp)
+    ) {
+        Text(
+            text = title,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            fontSize = 13.sp
+        )
+        if (badgeCount > 0) {
+            Spacer(modifier = Modifier.width(3.dp))
+            val badgeText = if (badgeCount > 9) "9+" else badgeCount.toString()
+            Box(
+                modifier = Modifier
+                    .background(Color(0xFFD32F2F), CircleShape)
+                    .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
+                    .padding(horizontal = 3.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = badgeText,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+    }
 }
 
 // Customer Sub-Tab & Drilldown
