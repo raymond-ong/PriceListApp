@@ -1316,7 +1316,7 @@ fun ProductTabContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 240.dp),
+                        .heightIn(max = 480.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedTextField(

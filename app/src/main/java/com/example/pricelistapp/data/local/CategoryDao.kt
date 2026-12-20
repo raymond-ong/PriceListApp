@@ -15,7 +15,7 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE id = :categoryId")
     suspend fun getCategoryById(categoryId: String): CategoryEntity?
 
-    @Query("SELECT * FROM categories ORDER BY id DESC LIMIT 5")
+    @Query("SELECT * FROM categories ORDER BY id DESC LIMIT 15")
     suspend fun getRecentCategories(): List<CategoryEntity>
 
     @Query("SELECT * FROM categories WHERE LOWER(name) = LOWER(:name) LIMIT 1")
