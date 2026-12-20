@@ -141,6 +141,13 @@ class NetworkSyncManager(private val context: Context) {
                 val db = AppDatabase.getInstance(context)
 
                 when (action) {
+                    "PING" -> {
+                        val jsonResp = JSONObject().apply {
+                            put("action", "PING")
+                            put("result", "OK")
+                        }
+                        writer.println(jsonResp.toString())
+                    }
                     "GET_SERVER_INFO" -> {
                         val deviceInfo = getDeviceFriendlyInfo()
                         val jsonResp = JSONObject().apply {
@@ -200,6 +207,9 @@ class NetworkSyncManager(private val context: Context) {
                 put("localChanges", pwv.product.localChanges)
 
                 val variantsArray = JSONArray()
+                val supHistArray = JSONArray()
+                val custHistArray = JSONArray()
+
                 for (v in pwv.variants) {
                     variantsArray.put(JSONObject().apply {
                         put("id", v.id)
@@ -208,8 +218,35 @@ class NetworkSyncManager(private val context: Context) {
                         put("supplierPrice", v.supplierPrice)
                         put("sellingPrice", v.sellingPrice)
                     })
+
+                    val supHists = db.productDao().getSupplierPriceHistoryForVariant(v.id)
+                    for (sh in supHists) {
+                        supHistArray.put(JSONObject().apply {
+                            put("id", sh.id)
+                            put("userId", sh.userId)
+                            put("date", sh.date)
+                            put("variantId", sh.variantId)
+                            put("price", sh.price)
+                        })
+                    }
+
+                    val custHists = db.productDao().getCustomerPriceHistoryForVariant(v.id)
+                    for (ch in custHists) {
+                        custHistArray.put(JSONObject().apply {
+                            put("id", ch.id)
+                            put("userId", ch.userId)
+                            put("date", ch.date)
+                            put("variantId", ch.variantId)
+                            put("customerId", ch.customerId ?: JSONObject.NULL)
+                            put("isDeleted", ch.isDeleted)
+                            put("isDefaultPrice", ch.isDefaultPrice)
+                            put("price", ch.price)
+                        })
+                    }
                 }
                 put("variants", variantsArray)
+                put("supplierPriceHist", supHistArray)
+                put("customerPriceHist", custHistArray)
             }
             productsArray.put(pObj)
         }
@@ -313,6 +350,31 @@ class NetworkSyncManager(private val context: Context) {
                         sellingPrice = vObj.getDouble("sellingPrice")
                     )
                     prodDao.insertVariant(vEntity)
+                }
+                val supHistArr = pObj.optJSONArray("supplierPriceHist") ?: JSONArray()
+                for (hIdx in 0 until supHistArr.length()) {
+                    val hObj = supHistArr.getJSONObject(hIdx)
+                    prodDao.insertSupplierPriceHist(SupplierPriceHistEntity(
+                        id = hObj.getString("id"),
+                        userId = hObj.getString("userId"),
+                        date = hObj.getLong("date"),
+                        variantId = hObj.getString("variantId"),
+                        price = hObj.getDouble("price")
+                    ))
+                }
+                val custHistArr = pObj.optJSONArray("customerPriceHist") ?: JSONArray()
+                for (hIdx in 0 until custHistArr.length()) {
+                    val hObj = custHistArr.getJSONObject(hIdx)
+                    prodDao.insertCustomerPriceHist(CustomerPriceHistEntity(
+                        id = hObj.getString("id"),
+                        userId = hObj.getString("userId"),
+                        date = hObj.getLong("date"),
+                        variantId = hObj.getString("variantId"),
+                        customerId = if (hObj.has("customerId") && !hObj.isNull("customerId")) hObj.getString("customerId") else null,
+                        isDeleted = hObj.optInt("isDeleted", 0),
+                        isDefaultPrice = hObj.optInt("isDefaultPrice", 0),
+                        price = hObj.getDouble("price")
+                    ))
                 }
                 prodList.add(Triple(id, isDeleted, "product"))
             }
@@ -490,6 +552,31 @@ class NetworkSyncManager(private val context: Context) {
                     )
                     prodDao.insertVariant(vEntity)
                 }
+                val supHistArr = dataObj.optJSONArray("supplierPriceHist") ?: JSONArray()
+                for (hIdx in 0 until supHistArr.length()) {
+                    val hObj = supHistArr.getJSONObject(hIdx)
+                    prodDao.insertSupplierPriceHist(SupplierPriceHistEntity(
+                        id = hObj.getString("id"),
+                        userId = hObj.getString("userId"),
+                        date = hObj.getLong("date"),
+                        variantId = hObj.getString("variantId"),
+                        price = hObj.getDouble("price")
+                    ))
+                }
+                val custHistArr = dataObj.optJSONArray("customerPriceHist") ?: JSONArray()
+                for (hIdx in 0 until custHistArr.length()) {
+                    val hObj = custHistArr.getJSONObject(hIdx)
+                    prodDao.insertCustomerPriceHist(CustomerPriceHistEntity(
+                        id = hObj.getString("id"),
+                        userId = hObj.getString("userId"),
+                        date = hObj.getLong("date"),
+                        variantId = hObj.getString("variantId"),
+                        customerId = if (hObj.has("customerId") && !hObj.isNull("customerId")) hObj.getString("customerId") else null,
+                        isDeleted = hObj.optInt("isDeleted", 0),
+                        isDefaultPrice = hObj.optInt("isDefaultPrice", 0),
+                        price = hObj.getDouble("price")
+                    ))
+                }
             }
             "UPLOAD_CUSTOMER" -> {
                 val entity = CustomerEntity(
@@ -662,8 +749,9 @@ class NetworkSyncManager(private val context: Context) {
             if (host == null || port <= 0) {
                 return@withContext Result.failure(Exception("Invalid server address or port"))
             }
-            val socket = Socket(host, port)
-            socket.soTimeout = 15000
+            val socket = Socket()
+            socket.connect(java.net.InetSocketAddress(host, port), 5000)
+            socket.soTimeout = 5000
             val writer = PrintWriter(socket.getOutputStream(), true)
             val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
 

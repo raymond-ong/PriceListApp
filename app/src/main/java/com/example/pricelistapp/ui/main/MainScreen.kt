@@ -99,6 +99,50 @@ fun MainScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
+    val scope = rememberCoroutineScope()
+    val checkAndPingServer = {
+        if (currentRole == UserRole.CLIENT) {
+            if (connectedServiceInfo != null || connectedServerName != null || connectedDeviceInfo != null) {
+                scope.launch {
+                    val serviceInfo = connectedServiceInfo
+                    if (serviceInfo == null || serviceInfo.host == null || serviceInfo.port <= 0) {
+                        connectedServerName = null
+                        connectedDeviceInfo = null
+                        connectedServiceInfo = null
+                    } else {
+                        val requestJson = JSONObject().apply {
+                            put("action", "PING")
+                        }
+                        val result = withTimeoutOrNull(5000L) {
+                            syncManager.sendRequest(serviceInfo, requestJson)
+                        }
+                        if (result == null) {
+                            connectedServerName = null
+                            connectedDeviceInfo = null
+                            connectedServiceInfo = null
+                        } else {
+                            result.onSuccess { resp ->
+                                val action = resp.optString("action")
+                                val respResult = resp.optString("result")
+                                if (action == "PING" && respResult == "OK") {
+                                    // OK
+                                } else {
+                                    connectedServerName = null
+                                    connectedDeviceInfo = null
+                                    connectedServiceInfo = null
+                                }
+                            }.onFailure {
+                                connectedServerName = null
+                                connectedDeviceInfo = null
+                                connectedServiceInfo = null
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(selectedProduct?.product?.id, PendingUploadState.productChanges.total) {
         val currentSelectedId = selectedProduct?.product?.id
         if (currentSelectedId != null) {
@@ -267,6 +311,9 @@ fun MainScreen(
                             selected = isSelected,
                             onClick = {
                                 selectedTab = tab
+                                if (tab == MainTab.SETTINGS) {
+                                    checkAndPingServer()
+                                }
                             },
                             colors = NavigationBarItemDefaults.colors(
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer,
@@ -324,7 +371,10 @@ fun MainScreen(
                                     when (tab) {
                                         MainTab.SEARCH, MainTab.BROWSE -> selectedTab = tab
                                         MainTab.ADD -> showAddDialog = true
-                                        MainTab.SETTINGS -> showSettingsDialog = true
+                                        MainTab.SETTINGS -> {
+                                            showSettingsDialog = true
+                                            checkAndPingServer()
+                                        }
                                         else -> {}
                                     }
                                 },
@@ -1834,6 +1884,48 @@ data class DownloadSummary(
     }
 }
 
+suspend fun applyProductVariantsAndHistories(prodDao: ProductDao, productId: String, sObj: JSONObject) {
+    val vArr = sObj.optJSONArray("variants") ?: JSONArray()
+    prodDao.deleteVariantsForProduct(productId)
+    for (vIdx in 0 until vArr.length()) {
+        val vObj = vArr.getJSONObject(vIdx)
+        prodDao.insertVariant(ProductVariantEntity(
+            id = vObj.getString("id"),
+            productId = productId,
+            name = vObj.getString("name"),
+            supplierPrice = vObj.getDouble("supplierPrice"),
+            sellingPrice = vObj.getDouble("sellingPrice")
+        ))
+    }
+
+    val supHistArr = sObj.optJSONArray("supplierPriceHist") ?: JSONArray()
+    for (hIdx in 0 until supHistArr.length()) {
+        val hObj = supHistArr.getJSONObject(hIdx)
+        prodDao.insertSupplierPriceHist(SupplierPriceHistEntity(
+            id = hObj.getString("id"),
+            userId = hObj.getString("userId"),
+            date = hObj.getLong("date"),
+            variantId = hObj.getString("variantId"),
+            price = hObj.getDouble("price")
+        ))
+    }
+
+    val custHistArr = sObj.optJSONArray("customerPriceHist") ?: JSONArray()
+    for (hIdx in 0 until custHistArr.length()) {
+        val hObj = custHistArr.getJSONObject(hIdx)
+        prodDao.insertCustomerPriceHist(CustomerPriceHistEntity(
+            id = hObj.getString("id"),
+            userId = hObj.getString("userId"),
+            date = hObj.getLong("date"),
+            variantId = hObj.getString("variantId"),
+            customerId = if (hObj.has("customerId") && !hObj.isNull("customerId")) hObj.getString("customerId") else null,
+            isDeleted = hObj.optInt("isDeleted", 0),
+            isDefaultPrice = hObj.optInt("isDefaultPrice", 0),
+            price = hObj.getDouble("price")
+        ))
+    }
+}
+
 suspend fun processDownloadResult(context: android.content.Context, resultData: JSONObject): Pair<List<ConflictItem>, String> = withContext(Dispatchers.IO) {
     val db = AppDatabase.getInstance(context)
     val prodDao = db.productDao()
@@ -1866,18 +1958,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                 localChanges = false
             )
             prodDao.insertProduct(entity)
-            val vArr = sObj.optJSONArray("variants") ?: JSONArray()
-            prodDao.deleteVariantsForProduct(id)
-            for (vIdx in 0 until vArr.length()) {
-                val vObj = vArr.getJSONObject(vIdx)
-                prodDao.insertVariant(ProductVariantEntity(
-                    id = vObj.getString("id"),
-                    productId = id,
-                    name = vObj.getString("name"),
-                    supplierPrice = vObj.getDouble("supplierPrice"),
-                    sellingPrice = vObj.getDouble("sellingPrice")
-                ))
-            }
+            applyProductVariantsAndHistories(prodDao, id, sObj)
             if (isDeleted == 1) summary.deletedProducts.add(name) else summary.addedProducts.add(name)
         } else {
             if (serverUpdateDate > localP.lastUpdateDate) {
@@ -1893,6 +1974,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                         localChanges = false
                     )
                     prodDao.insertProduct(entity)
+                    applyProductVariantsAndHistories(prodDao, id, sObj)
                     if (isDeleted == 1 && localP.isDeleted == 0) summary.deletedProducts.add(name) else if (isDeleted == 0) summary.updatedProducts.add(name)
                 } else {
                     val localObj = JSONObject().apply {
@@ -2104,18 +2186,7 @@ suspend fun applyTakeMaster(context: android.content.Context, conflict: Conflict
                 localChanges = false
             )
             db.productDao().insertProduct(entity)
-            val vArr = sObj.optJSONArray("variants") ?: JSONArray()
-            db.productDao().deleteVariantsForProduct(id)
-            for (vIdx in 0 until vArr.length()) {
-                val vObj = vArr.getJSONObject(vIdx)
-                db.productDao().insertVariant(ProductVariantEntity(
-                    id = vObj.getString("id"),
-                    productId = id,
-                    name = vObj.getString("name"),
-                    supplierPrice = vObj.getDouble("supplierPrice"),
-                    sellingPrice = vObj.getDouble("sellingPrice")
-                ))
-            }
+            applyProductVariantsAndHistories(db.productDao(), id, sObj)
         }
         "customer" -> {
             db.customerDao().insertCustomer(CustomerEntity(
@@ -2171,6 +2242,8 @@ suspend fun applyTakeLocal(context: android.content.Context, sInfo: NsdServiceIn
             dataObj.put("isDeleted", pwv.product.isDeleted)
             dataObj.put("master_last_update_time", masterLastUpdate)
             val vArr = JSONArray()
+            val supHistArr = JSONArray()
+            val custHistArr = JSONArray()
             for (v in pwv.variants) {
                 vArr.put(JSONObject().apply {
                     put("id", v.id)
@@ -2179,8 +2252,33 @@ suspend fun applyTakeLocal(context: android.content.Context, sInfo: NsdServiceIn
                     put("supplierPrice", v.supplierPrice)
                     put("sellingPrice", v.sellingPrice)
                 })
+                val supHists = db.productDao().getSupplierPriceHistoryForVariant(v.id)
+                for (sh in supHists) {
+                    supHistArr.put(JSONObject().apply {
+                        put("id", sh.id)
+                        put("userId", sh.userId)
+                        put("date", sh.date)
+                        put("variantId", sh.variantId)
+                        put("price", sh.price)
+                    })
+                }
+                val custHists = db.productDao().getCustomerPriceHistoryForVariant(v.id)
+                for (ch in custHists) {
+                    custHistArr.put(JSONObject().apply {
+                        put("id", ch.id)
+                        put("userId", ch.userId)
+                        put("date", ch.date)
+                        put("variantId", ch.variantId)
+                        put("customerId", ch.customerId ?: JSONObject.NULL)
+                        put("isDeleted", ch.isDeleted)
+                        put("isDefaultPrice", ch.isDefaultPrice)
+                        put("price", ch.price)
+                    })
+                }
             }
             dataObj.put("variants", vArr)
+            dataObj.put("supplierPriceHist", supHistArr)
+            dataObj.put("customerPriceHist", custHistArr)
         }
         "customer" -> {
             val c = db.customerDao().getAllCustomersRaw().find { it.id == conflict.id } ?: return@withContext "Local record not found"

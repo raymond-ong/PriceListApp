@@ -610,3 +610,32 @@ I noticed that the Category field was missed out in the Product Details Page for
 
 
 [17] Fix Supplier and Customer upload
+The Pull Down to Refresh function of the Supplier and Customer card list inside the Browse Navigation Item are NOT working for both the Supplier and Customer Card List. Can you check if it is really working? It does not work in both the mobile phone and Tablet mode.
+
+Moreover, during a client upload on Supplier, the Supplier Card List is already updated with the latest data.
+I don't want to see the updated data until the user performs Pull Down to Refresh.
+
+
+[18]
+For the Card lists inside the Browse Navigation Item, please list all items in case-insensitive alphabetical order by name (Category, Supplier, Customer) and in ascending order.
+
+I also have a minor complaint about the red badge on the Customer tab inside the Browse Tab.
+The red badge is clipped on the right, at least for the tab view. Maybe you need to add a bit more padding/margin to the right to avoid clipping?
+
+-------
+[19] Settings Page ping
+Please implement a "ping" action for the client device if it was previously connected to the master device or the current status of the master device connection is "Connected".
+Basically the client device sends the following action to the master device:
+{"action":"PING"}
+The master device must respond with 
+{"action":"PING", "result": "OK"}
+If the master device fails to respond within 5 seconds (no need to wait for 5 seconds if it can be predetermined that the connection is invalid), the client device must set the Connection Status to Yellow and remove the previous connection details.
+This action should be sent each time the user clicks the Settings Navigation Item.
+
+----
+[20] Product Download Issue
+This test case failed:
+A. On Master Device, update the selling price, supplier price and custom price of a variant of a product
+B. On a Client Device, perform Download.
+Expected Result: the client device must see the latest selling price, supplier price and custom price. Clicking the Price History button must show the price history change.
+Actual Result: The client Device does not see the update prices nor the price history for all (supplier price, default selling price, custom price).
