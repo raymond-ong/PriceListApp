@@ -888,6 +888,10 @@ fun SettingsTabContent(
                         ) { isGranted ->
                             if (isGranted) {
                                 onServerStatusMessageChange("Server is not listening")
+                                syncManager.startServer(userName = user.userName) { listening, msg ->
+                                    onServerListeningChange(listening)
+                                    onServerStatusMessageChange(msg)
+                                }
                             }
                         }
                         Text(
@@ -897,11 +901,20 @@ fun SettingsTabContent(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clickable {
-                                    permissionLauncher.launch("android.permission.ACCESS_LOCAL_NETWORK")
-                                    val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = android.net.Uri.parse("package:${context.packageName}")
+                                    val permission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                        "android.permission.NEARBY_WIFI_DEVICES"
+                                    } else {
+                                        "android.permission.ACCESS_FINE_LOCATION"
                                     }
-                                    context.startActivity(intent)
+                                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                        onServerStatusMessageChange("Server is not listening")
+                                        syncManager.startServer(userName = user.userName) { listening, msg ->
+                                            onServerListeningChange(listening)
+                                            onServerStatusMessageChange(msg)
+                                        }
+                                    } else {
+                                        permissionLauncher.launch(permission)
+                                    }
                                 }
                                 .padding(vertical = 4.dp)
                         )
@@ -965,19 +978,28 @@ fun SettingsTabContent(
                         Spacer(modifier = Modifier.height(2.dp))
                         val clientPermissionLauncher = rememberLauncherForActivityResult(
                             contract = ActivityResultContracts.RequestPermission()
-                        ) {}
+                        ) { isGranted ->
+                            if (isGranted) {
+                                errorMessage = null
+                            }
+                        }
                         Text(
-                            text = "Tap here to request permission / check app settings",
+                            text = "Tap here to request permission",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clickable {
-                                    clientPermissionLauncher.launch("android.permission.ACCESS_LOCAL_NETWORK")
-                                    val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = android.net.Uri.parse("package:${context.packageName}")
+                                    val permission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                        "android.permission.NEARBY_WIFI_DEVICES"
+                                    } else {
+                                        "android.permission.ACCESS_FINE_LOCATION"
                                     }
-                                    context.startActivity(intent)
+                                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                        errorMessage = null
+                                    } else {
+                                        clientPermissionLauncher.launch(permission)
+                                    }
                                 }
                                 .padding(vertical = 4.dp)
                         )
