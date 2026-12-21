@@ -1051,7 +1051,7 @@ fun ProductTabContent(
             // Stacked FABs for Edit / Save / Cancel
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
+                    .align(if (isEditing) Alignment.TopEnd else Alignment.BottomEnd)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End
