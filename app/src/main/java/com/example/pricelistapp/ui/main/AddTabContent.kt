@@ -152,7 +152,7 @@ fun AddTabContent(
             value = viewModel.description,
             onValueChange = { viewModel.updateDescription(it) },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Description") },
+            label = { Text("Description / Tagalog Name") },
             singleLine = false,
             minLines = 1,
             maxLines = Int.MAX_VALUE,

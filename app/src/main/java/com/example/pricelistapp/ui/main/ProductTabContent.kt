@@ -120,8 +120,12 @@ fun ProductTabContent(
     var supplierName by remember { mutableStateOf("Loading supplier...") }
     LaunchedEffect(currentProduct.supplierId) {
         withContext(Dispatchers.IO) {
-            val sup = productDao.getSupplierById(currentProduct.supplierId)
-            supplierName = sup?.name ?: "Unknown Supplier"
+            if (currentProduct.supplierId.isBlank()) {
+                supplierName = "No Supplier"
+            } else {
+                val sup = productDao.getSupplierById(currentProduct.supplierId)
+                supplierName = sup?.name ?: "Unknown Supplier"
+            }
         }
     }
 
@@ -172,7 +176,7 @@ fun ProductTabContent(
             editedDescription = currentProduct.description ?: ""
             withContext(Dispatchers.IO) {
                 val cat = categoryDao.getCategoryById(currentProduct.catId)
-                val sup = productDao.getSupplierById(currentProduct.supplierId)
+                val sup = if (currentProduct.supplierId.isBlank()) null else productDao.getSupplierById(currentProduct.supplierId)
                 val notes = productDao.getNotesForProduct(currentProduct.id)
                 val vList = currentVariants.map { v ->
                     val custHistList = productDao.getCustomerPriceHistoryForVariant(v.id)
@@ -390,7 +394,7 @@ fun ProductTabContent(
                                 OutlinedTextField(
                                     value = editedDescription,
                                     onValueChange = { editedDescription = it },
-                                    label = { Text("Description") },
+                                    label = { Text("Description / Tagalog Name") },
                                     modifier = Modifier.fillMaxWidth(),
                                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                                 )
@@ -1101,17 +1105,10 @@ fun ProductTabContent(
                                     }
                                     return@launch
                                 }
-                                if (selectedSupplierForEdit == null) {
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, "Please select a supplier", Toast.LENGTH_SHORT).show()
-                                    }
-                                    return@launch
-                                }
-
                                 val oldCat = categoryDao.getCategoryById(currentProduct.catId)
                                 val oldCatName = oldCat?.name ?: "Unknown"
-                                val oldSup = productDao.getSupplierById(currentProduct.supplierId)
-                                val oldSupName = oldSup?.name ?: "Unknown"
+                                val oldSup = if (currentProduct.supplierId.isBlank()) null else productDao.getSupplierById(currentProduct.supplierId)
+                                val oldSupName = oldSup?.name ?: "No Supplier"
                                 val oldNotes = productDao.getNotesForProduct(currentProduct.id)
 
                                 val now = System.currentTimeMillis()
@@ -1127,8 +1124,8 @@ fun ProductTabContent(
                                     newDescription = editedDescription.trim().ifEmpty { null },
                                     newCategoryId = selectedCategoryForEdit!!.id,
                                     newCategoryName = selectedCategoryForEdit!!.name,
-                                    newSupplierId = selectedSupplierForEdit!!.id,
-                                    newSupplierName = selectedSupplierForEdit!!.name,
+                                    newSupplierId = selectedSupplierForEdit?.id ?: "",
+                                    newSupplierName = selectedSupplierForEdit?.name ?: "No Supplier",
                                     newVariants = editedVariants,
                                     newNotes = editedNotes,
                                     productDao = productDao
@@ -1159,7 +1156,7 @@ fun ProductTabContent(
                                     name = trimmedName,
                                     description = editedDescription.trim().ifEmpty { null },
                                     catId = selectedCategoryForEdit!!.id,
-                                    supplierId = selectedSupplierForEdit!!.id,
+                                    supplierId = selectedSupplierForEdit?.id ?: "",
                                     lastModifiedDate = now,
                                     lastUpdateDate = now,
                                     localChanges = true,
@@ -1234,7 +1231,7 @@ fun ProductTabContent(
                                     currentProduct = updatedProduct
                                     currentVariants = savedVariants
                                     categoryName = selectedCategoryForEdit?.name ?: "Unknown Category"
-                                    supplierName = selectedSupplierForEdit?.name ?: "Unknown Supplier"
+                                    supplierName = selectedSupplierForEdit?.name ?: "No Supplier"
                                     isEditing = false
                                     ProductEventBus.notifyProductChanged()
                                     Toast.makeText(context, "Product updated successfully", Toast.LENGTH_SHORT).show()

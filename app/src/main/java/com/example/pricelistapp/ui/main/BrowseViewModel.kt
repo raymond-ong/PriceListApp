@@ -95,7 +95,9 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             ProductEventBus.events.collect {
-                // Do not auto-reload lists on client upload until pull-down-to-refresh
+                if (PendingUploadState.productChanges.total == 0) {
+                    loadAllData()
+                }
             }
         }
     }

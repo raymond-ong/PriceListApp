@@ -34,7 +34,46 @@ object SampleDataInitializer {
     private const val TAG = "SampleDataInitializer"
     private const val SAMPLE_DATE_2026 = 1767225600000L // 2026-01-01 00:00:00 UTC
 
-    suspend fun initializeIfNeeded(context: Context, database: AppDatabase) {
+    suspend fun initializeDefaultCategories(context: Context, database: AppDatabase) {
+        withContext(Dispatchers.IO) {
+            try {
+                val categoryDao = database.categoryDao()
+                val jsonString = readJsonFromAssets(context, "SampleData.json") ?: return@withContext
+                val jsonArray = JSONArray(jsonString)
+
+                val categoryNames = mutableSetOf<String>()
+                for (i in 0 until jsonArray.length()) {
+                    val item = jsonArray.getJSONObject(i)
+                    val categoryName = item.optString("Product Category").trim()
+                    if (categoryName.isNotEmpty()) {
+                        categoryNames.add(categoryName)
+                    }
+                }
+
+                for (categoryName in categoryNames) {
+                    val existing = categoryDao.findCategoryByName(categoryName)
+                    if (existing == null) {
+                        val catId = DeterministicUlid.generate("category:$categoryName")
+                        val catEntity = CategoryEntity(
+                            id = catId,
+                            name = categoryName,
+                            description = "Category for $categoryName"
+                        )
+                        try {
+                            categoryDao.insertCategory(catEntity)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error inserting default category $categoryName", e)
+                        }
+                    }
+                }
+                Log.d(TAG, "Default categories initialized successfully.")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to initialize default categories", e)
+            }
+        }
+    }
+
+    suspend fun initializeSampleDataIfNeeded(context: Context, database: AppDatabase) {
         if (!SampleDataConfig.ENABLE_SAMPLE_DATA) {
             return
         }
@@ -48,7 +87,7 @@ object SampleDataInitializer {
                     return@withContext
                 }
 
-                Log.d(TAG, "Loading sample data from SampleData.json...")
+                Log.d(TAG, "Loading sample data products, suppliers, customers from SampleData.json...")
                 val jsonString = readJsonFromAssets(context, "SampleData.json") ?: return@withContext
                 val jsonArray = JSONArray(jsonString)
 
@@ -71,7 +110,6 @@ object SampleDataInitializer {
                     userDao.insertUser(user)
                 }
 
-                val categoryMap = mutableMapOf<String, String>() // name -> id
                 val supplierMap = mutableMapOf<String, String>() // name -> id
                 val customerMap = mutableMapOf<String, String>() // name -> id
 
@@ -88,19 +126,14 @@ object SampleDataInitializer {
                         continue
                     }
 
-                    // 1. Category
-                    var catId = categoryMap[categoryName]
-                    if (catId == null) {
-                        catId = DeterministicUlid.generate("category:$categoryName")
-                        val catEntity = CategoryEntity(
-                            id = catId,
-                            name = categoryName,
-                            description = "Category for $categoryName"
-                        )
+                    // 1. Get Category ID
+                    val categoryEntity = categoryDao.findCategoryByName(categoryName)
+                    val catId = categoryEntity?.id ?: run {
+                        val fallbackId = DeterministicUlid.generate("category:$categoryName")
                         try {
-                            categoryDao.insertCategory(catEntity)
+                            categoryDao.insertCategory(CategoryEntity(id = fallbackId, name = categoryName, description = "Category for $categoryName"))
                         } catch (_: Exception) {}
-                        categoryMap[categoryName] = catId
+                        fallbackId
                     }
 
                     // 2. Supplier
@@ -226,7 +259,7 @@ object SampleDataInitializer {
                         }
                     }
                 }
-                Log.d(TAG, "Sample data loaded successfully with fixed date 2026-01-01.")
+                Log.d(TAG, "Sample data products, suppliers, customers loaded successfully.")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load sample data", e)
             }

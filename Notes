@@ -639,3 +639,18 @@ A. On Master Device, update the selling price, supplier price and custom price o
 B. On a Client Device, perform Download.
 Expected Result: the client device must see the latest selling price, supplier price and custom price. Clicking the Price History button must show the price history change.
 Actual Result: The client Device does not see the update prices nor the price history for all (supplier price, default selling price, custom price).
+
+
+[21]
+Can you update the Browse Navigation Item Tab UI?
+I change my mind having horizontally scrollable tabs.
+I want all 3 tabs to be visible including the red badges.
+Right now, the red badges are clipped in Tablet Mode, Vertical Orientation due to lack of horizontal space.
+Can you decrease the padding of each tab? The line at the bottom is so much wider than the tab titles.
+
+
+
+[22]
+
+I would like some modification on the Product Card List. Now, it is only showing the price of the first variant.
+I want all the variants to be shown, along with the variant name. You can decide how to layout the card
