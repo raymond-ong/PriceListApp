@@ -338,9 +338,7 @@ fun PaginatorBar(
 @Composable
 fun ProductCard(index: Int, item: ProductWithVariants, isSelected: Boolean = false, onClick: () -> Unit) {
     val product = item.product
-    val firstVariant = item.variants.firstOrNull()
-    val supplierPrice = firstVariant?.supplierPrice ?: 0.0
-    val sellingPrice = firstVariant?.sellingPrice ?: 0.0
+    val variants = item.variants
 
     OutlinedCard(
         modifier = Modifier
@@ -358,12 +356,12 @@ fun ProductCard(index: Int, item: ProductWithVariants, isSelected: Boolean = fal
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(8.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = 40.dp)
+                    .padding(end = 36.dp)
             ) {
                 Text(
                     text = product.name,
@@ -373,75 +371,98 @@ fun ProductCard(index: Int, item: ProductWithVariants, isSelected: Boolean = fal
                 )
 
                 if (!product.description.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = product.description ?: "",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    val numberFormat = remember {
-                        java.text.NumberFormat.getNumberInstance(Locale.getDefault()).apply {
-                            minimumFractionDigits = 2
-                            maximumFractionDigits = 2
-                        }
+                val numberFormat = remember {
+                    java.text.NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+                        minimumFractionDigits = 2
+                        maximumFractionDigits = 2
                     }
-                    val formattedSupplierPrice = "₱${numberFormat.format(supplierPrice)}"
-                    val formattedSellingPrice = "₱${numberFormat.format(sellingPrice)}"
+                }
 
-                    Column {
-                        Text(
-                            text = "Supplier Price",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                variants.forEachIndexed { vIndex, variant ->
+                    if (vIndex > 0) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                            modifier = Modifier.padding(horizontal = 2.dp)
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = formattedSupplierPrice,
+                            text = variant.name,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
 
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "Selling Price",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = formattedSellingPrice,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Sup",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "₱${numberFormat.format(variant.supplierPrice)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Sell",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "₱${numberFormat.format(variant.sellingPrice)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Text(
                     text = "#$index",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }

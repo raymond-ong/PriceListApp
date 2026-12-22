@@ -653,4 +653,5 @@ Can you decrease the padding of each tab? The line at the bottom is so much wide
 [22]
 
 I would like some modification on the Product Card List. Now, it is only showing the price of the first variant.
-I want all the variants to be shown, along with the variant name. You can decide how to layout the card
+I want all the variants to be shown, along with the variant name. You can decide how to layout the card to fit the Supplier Price, Selling Price and Variant Name.
+Please make the UI more compact so that more info can be seen. Compact meaning lessen the padding and margins.
