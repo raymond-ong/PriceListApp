@@ -157,6 +157,7 @@ fun BrowseTabContent(
 fun CategorySubTab(viewModel: BrowseViewModel) {
     val query by viewModel.categoryQuery.collectAsState()
     val categories by viewModel.filteredCategories.collectAsState()
+    val categoryProductCounts by viewModel.categoryProductCounts.collectAsState()
     var isFocused by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
@@ -283,7 +284,7 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
                     }
                 } else {
                     itemsIndexed(categories) { index, cat ->
-                        CategoryCard(index = index + 1, category = cat, onClick = { viewModel.selectCategory(cat) })
+                        CategoryCard(index = index + 1, category = cat, productCount = categoryProductCounts[cat.id] ?: 0, onClick = { viewModel.selectCategory(cat) })
                     }
                 }
             }
@@ -305,7 +306,7 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
 }
 
 @Composable
-fun CategoryCard(index: Int, category: CategoryEntity, onClick: () -> Unit) {
+fun CategoryCard(index: Int, category: CategoryEntity, productCount: Int, onClick: () -> Unit) {
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -328,6 +329,12 @@ fun CategoryCard(index: Int, category: CategoryEntity, onClick: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "$productCount products associated",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -450,6 +457,7 @@ fun CategoryProductsDrilldown(
 fun SupplierSubTab(viewModel: BrowseViewModel) {
     val query by viewModel.supplierQuery.collectAsState()
     val suppliers by viewModel.filteredSuppliers.collectAsState()
+    val supplierProductCounts by viewModel.supplierProductCounts.collectAsState()
     var isFocused by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
@@ -575,7 +583,7 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
                     }
                 } else {
                     itemsIndexed(suppliers) { index, sup ->
-                        SupplierCard(index = index + 1, supplier = sup, onClick = { viewModel.selectSupplier(sup) })
+                        SupplierCard(index = index + 1, supplier = sup, productCount = supplierProductCounts[sup.id] ?: 0, onClick = { viewModel.selectSupplier(sup) })
                     }
                 }
             }
@@ -597,7 +605,7 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
 }
 
 @Composable
-fun SupplierCard(index: Int, supplier: SupplierEntity, onClick: () -> Unit) {
+fun SupplierCard(index: Int, supplier: SupplierEntity, productCount: Int, onClick: () -> Unit) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -619,6 +627,12 @@ fun SupplierCard(index: Int, supplier: SupplierEntity, onClick: () -> Unit) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(text = "Contact: ${supplier.contactNum}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "$productCount products associated",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Surface(
@@ -918,6 +932,7 @@ fun BrowseTabButtonContent(title: String, badgeCount: Int) {
 fun CustomerSubTab(viewModel: BrowseViewModel) {
     val query by viewModel.customerQuery.collectAsState()
     val customers by viewModel.filteredCustomers.collectAsState()
+    val customerProductCounts by viewModel.customerProductCounts.collectAsState()
     var isFocused by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
@@ -1043,7 +1058,7 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
                     }
                 } else {
                     itemsIndexed(customers) { index, cust ->
-                        CustomerCard(index = index + 1, customer = cust, onClick = { viewModel.selectCustomer(cust) })
+                        CustomerCard(index = index + 1, customer = cust, productCount = customerProductCounts[cust.id] ?: 0, onClick = { viewModel.selectCustomer(cust) })
                     }
                 }
             }
@@ -1065,7 +1080,7 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
 }
 
 @Composable
-fun CustomerCard(index: Int, customer: CustomerEntity, onClick: () -> Unit) {
+fun CustomerCard(index: Int, customer: CustomerEntity, productCount: Int, onClick: () -> Unit) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1087,6 +1102,12 @@ fun CustomerCard(index: Int, customer: CustomerEntity, onClick: () -> Unit) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(text = "Contact: ${customer.contactNum}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "$productCount products associated",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Surface(

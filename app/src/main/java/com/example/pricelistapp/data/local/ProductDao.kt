@@ -88,4 +88,13 @@ interface ProductDao {
 
     @Query("SELECT * FROM product_notes WHERE product_id = :productId ORDER BY last_modified_date DESC")
     suspend fun getNotesForProduct(productId: String): List<ProductNoteEntity>
+
+    @Query("SELECT COUNT(*) FROM product WHERE cat_id = :catId AND is_deleted = 0")
+    suspend fun getProductCountByCategoryId(catId: String): Int
+
+    @Query("SELECT COUNT(*) FROM product WHERE supplier_id = :supplierId AND is_deleted = 0")
+    suspend fun getProductCountBySupplierId(supplierId: String): Int
+
+    @Query("SELECT COUNT(DISTINCT p.id) FROM product p INNER JOIN product_variant v ON p.id = v.product_id INNER JOIN customer_price_hist c ON v.id = c.variant_id WHERE c.customer_id = :customerId AND c.is_deleted = 0 AND p.is_deleted = 0")
+    suspend fun getProductCountByCustomerId(customerId: String): Int
 }

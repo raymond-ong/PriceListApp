@@ -55,6 +55,16 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
     private val _filteredCustomers = MutableStateFlow<List<CustomerEntity>>(emptyList())
     val filteredCustomers: StateFlow<List<CustomerEntity>> = _filteredCustomers
 
+    // Product counts per entity
+    private val _categoryProductCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val categoryProductCounts: StateFlow<Map<String, Int>> = _categoryProductCounts
+
+    private val _supplierProductCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val supplierProductCounts: StateFlow<Map<String, Int>> = _supplierProductCounts
+
+    private val _customerProductCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val customerProductCounts: StateFlow<Map<String, Int>> = _customerProductCounts
+
     // Drilldown products
     private val _drilldownProducts = MutableStateFlow<List<ProductWithVariants>>(emptyList())
     val drilldownProducts: StateFlow<List<ProductWithVariants>> = _drilldownProducts
@@ -107,6 +117,24 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
             allCategories = categoryDao.getAllCategories().first()
             allSuppliers = supplierDao.getAllSuppliers().first()
             allCustomers = customerDao.getAllCustomers().first()
+
+            val catCounts = mutableMapOf<String, Int>()
+            for (cat in allCategories) {
+                catCounts[cat.id] = productDao.getProductCountByCategoryId(cat.id)
+            }
+            _categoryProductCounts.value = catCounts
+
+            val supCounts = mutableMapOf<String, Int>()
+            for (sup in allSuppliers) {
+                supCounts[sup.id] = productDao.getProductCountBySupplierId(sup.id)
+            }
+            _supplierProductCounts.value = supCounts
+
+            val custCounts = mutableMapOf<String, Int>()
+            for (cust in allCustomers) {
+                custCounts[cust.id] = productDao.getProductCountByCustomerId(cust.id)
+            }
+            _customerProductCounts.value = custCounts
 
             filterCategories(_categoryQuery.value)
             filterSuppliers(_supplierQuery.value)
