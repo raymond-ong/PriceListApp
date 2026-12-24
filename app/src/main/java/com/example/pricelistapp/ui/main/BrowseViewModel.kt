@@ -206,6 +206,22 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
         PendingUploadState.customerChanges.clear()
     }
 
+    fun refreshDrilldown() {
+        val cat = _selectedCategory.value
+        val sup = _selectedSupplier.value
+        val cust = _selectedCustomer.value
+        viewModelScope.launch {
+            loadAllData()
+            if (cat != null) {
+                _drilldownProducts.value = productDao.getProductsByCategoryId(cat.id)
+            } else if (sup != null) {
+                _drilldownProducts.value = productDao.getProductsBySupplierId(sup.id)
+            } else if (cust != null) {
+                _drilldownProducts.value = productDao.getProductsByCustomerId(cust.id)
+            }
+        }
+    }
+
     fun setDrilldownPage(page: Int) {
         val max = _drilldownTotalPages.value.coerceAtLeast(1)
         _drilldownCurrentPage.value = page.coerceIn(1, max)

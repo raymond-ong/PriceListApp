@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,12 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.pricelistapp.data.local.ProductWithVariants
 import com.example.pricelistapp.data.local.User
 import com.example.pricelistapp.ui.login.UserRole
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -73,11 +68,6 @@ fun SearchTabContent(
         viewModel.loadProducts()
     }
 
-    val coroutineScope = rememberCoroutineScope()
-    var isRefreshing by remember { mutableStateOf(false) }
-    var pullOffset by remember { mutableStateOf(0f) }
-    val maxPull = 150f
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -100,7 +90,7 @@ fun SearchTabContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${PendingUploadState.productChanges.total} Product changes were made by ${PendingUploadState.clientUserName ?: "client"}. Pull down or tap here to refresh.",
+                        text = "${PendingUploadState.productChanges.total} Product changes were made by ${PendingUploadState.clientUserName ?: "client"}. Tap here to refresh.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         fontWeight = FontWeight.Bold
@@ -161,49 +151,21 @@ fun SearchTabContent(
             onFirst = { viewModel.firstPage() },
             onPrev = { viewModel.prevPage() },
             onNext = { viewModel.nextPage() },
-            onLast = { viewModel.lastPage() }
+            onLast = { viewModel.lastPage() },
+            onRefresh = {
+                viewModel.refresh()
+                viewModel.firstPage()
+                Toast.makeText(context, "Card list updated successfully", Toast.LENGTH_SHORT).show()
+            }
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 2. Search Results List (LazyColumn with pull-to-refresh on list itself)
+        // 2. Search Results List
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(listState) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                        var currentDown = down
-                        pullOffset = 0f
-                        do {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull() ?: break
-                            if (change.pressed) {
-                                val dy = change.position.y - currentDown.position.y
-                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                if (dy > 0f && isAtTop) {
-                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
-                                    change.consume()
-                                }
-                                currentDown = change
-                            } else {
-                                if (pullOffset > 90f && !isRefreshing) {
-                                    isRefreshing = true
-                                    coroutineScope.launch {
-                                        viewModel.refresh()
-                                        viewModel.firstPage()
-                                        Toast.makeText(context, "Card list updated successfully", Toast.LENGTH_SHORT).show()
-                                        delay(400L)
-                                        isRefreshing = false
-                                    }
-                                }
-                                pullOffset = 0f
-                                break
-                            }
-                        } while (true)
-                    }
-                }
         ) {
             LazyColumn(
                 state = listState,
@@ -259,20 +221,12 @@ fun SearchTabContent(
                         onFirst = { viewModel.firstPage() },
                         onPrev = { viewModel.prevPage() },
                         onNext = { viewModel.nextPage() },
-                        onLast = { viewModel.lastPage() }
-                    )
-                }
-            }
-
-            if (isRefreshing || pullOffset > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                ) {
-                    LinearProgressIndicator(
-                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
+                        onLast = { viewModel.lastPage() },
+                        onRefresh = {
+                            viewModel.refresh()
+                            viewModel.firstPage()
+                            Toast.makeText(context, "Card list updated successfully", Toast.LENGTH_SHORT).show()
+                        }
                     )
                 }
             }
@@ -287,7 +241,8 @@ fun PaginatorBar(
     onFirst: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onLast: () -> Unit
+    onLast: () -> Unit,
+    onRefresh: (() -> Unit)? = null
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -297,39 +252,57 @@ fun PaginatorBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             IconButton(
                 onClick = onFirst,
-                enabled = currentPage > 1
+                enabled = currentPage > 1,
+                modifier = Modifier.size(36.dp)
             ) {
-                Icon(Icons.Default.FirstPage, contentDescription = "First Page")
+                Icon(Icons.Default.FirstPage, contentDescription = "First Page", modifier = Modifier.size(20.dp))
             }
             IconButton(
                 onClick = onPrev,
-                enabled = currentPage > 1
+                enabled = currentPage > 1,
+                modifier = Modifier.size(36.dp)
             ) {
-                Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous Page")
+                Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous Page", modifier = Modifier.size(20.dp))
             }
             Text(
                 text = "Page $currentPage of $totalPages",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                modifier = Modifier.padding(horizontal = 4.dp),
+                maxLines = 1
             )
             IconButton(
                 onClick = onNext,
-                enabled = currentPage < totalPages
+                enabled = currentPage < totalPages,
+                modifier = Modifier.size(36.dp)
             ) {
-                Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next Page")
+                Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next Page", modifier = Modifier.size(20.dp))
             }
             IconButton(
                 onClick = onLast,
-                enabled = currentPage < totalPages
+                enabled = currentPage < totalPages,
+                modifier = Modifier.size(36.dp)
             ) {
-                Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = "Last Page")
+                Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = "Last Page", modifier = Modifier.size(20.dp))
+            }
+            if (onRefresh != null) {
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh List",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

@@ -273,54 +273,11 @@ fun ProductTabContent(
         }
 
         val listState = rememberLazyListState()
-        val productId = currentProduct.id
-        var isRefreshing by remember { mutableStateOf(false) }
-        var pullOffset by remember { mutableStateOf(0f) }
-        val maxPull = 150f
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .pointerInput(listState) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                        var currentDown = down
-                        pullOffset = 0f
-                        do {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull() ?: break
-                            if (change.pressed) {
-                                val dy = change.position.y - currentDown.position.y
-                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                if (dy > 0f && isAtTop) {
-                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
-                                    change.consume()
-                                }
-                                currentDown = change
-                            } else {
-                                if (pullOffset > 90f && !isRefreshing) {
-                                    isRefreshing = true
-                                    coroutineScope.launch(Dispatchers.IO) {
-                                        val freshP = productDao.getAllProductsWithVariants().find { it.product.id == productId }
-                                        if (freshP != null) {
-                                            withContext(Dispatchers.Main) {
-                                                currentProduct = freshP.product
-                                                currentVariants = freshP.variants
-                                                PendingUploadState.productChanges.changedIds.remove(productId)
-                                                Toast.makeText(context, "Product refreshed from database", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                        delay(400L)
-                                        isRefreshing = false
-                                    }
-                                }
-                                pullOffset = 0f
-                                break
-                            }
-                        } while (true)
-                    }
-                }
         ) {
             LazyColumn(
                 state = listState,
@@ -1039,18 +996,7 @@ fun ProductTabContent(
                 }
             }
 
-            if (isRefreshing || pullOffset > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                ) {
-                    LinearProgressIndicator(
-                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+
 
             // Stacked FABs for Edit / Save / Cancel
             Column(

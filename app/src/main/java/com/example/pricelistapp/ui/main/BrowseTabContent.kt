@@ -162,10 +162,6 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
 
     val listState = rememberLazyListState()
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isRefreshing by remember { mutableStateOf(false) }
-    var pullOffset by remember { mutableStateOf(0f) }
-    val maxPull = 150f
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (PendingUploadState.productChanges.total > 0) {
@@ -184,7 +180,7 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${PendingUploadState.productChanges.total} Product changes were made by ${PendingUploadState.clientUserName ?: "client"}. Pull down or tap here to refresh.",
+                        text = "${PendingUploadState.productChanges.total} Product changes were made by ${PendingUploadState.clientUserName ?: "client"}. Tap here to refresh.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         fontWeight = FontWeight.Bold
@@ -226,38 +222,6 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(listState) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                        var currentDown = down
-                        pullOffset = 0f
-                        do {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull() ?: break
-                            if (change.pressed) {
-                                val dy = change.position.y - currentDown.position.y
-                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                if (dy > 0f && isAtTop) {
-                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
-                                    change.consume()
-                                }
-                                currentDown = change
-                            } else {
-                                if (pullOffset > 90f && !isRefreshing) {
-                                    isRefreshing = true
-                                    coroutineScope.launch {
-                                        viewModel.refreshCategories()
-                                        Toast.makeText(context, "Category card list updated successfully", Toast.LENGTH_SHORT).show()
-                                        delay(400L)
-                                        isRefreshing = false
-                                    }
-                                }
-                                pullOffset = 0f
-                                break
-                            }
-                        } while (true)
-                    }
-                }
         ) {
             LazyColumn(
                 state = listState,
@@ -286,19 +250,6 @@ fun CategorySubTab(viewModel: BrowseViewModel) {
                     itemsIndexed(categories) { index, cat ->
                         CategoryCard(index = index + 1, category = cat, productCount = categoryProductCounts[cat.id] ?: 0, onClick = { viewModel.selectCategory(cat) })
                     }
-                }
-            }
-
-            if (isRefreshing || pullOffset > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                ) {
-                    LinearProgressIndicator(
-                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
@@ -371,6 +322,7 @@ fun CategoryProductsDrilldown(
     val totalPages by viewModel.drilldownTotalPages.collectAsState()
     val totalRecords by viewModel.drilldownTotalRecords.collectAsState()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
 
     LaunchedEffect(paginatedProducts, isTenInchTablet) {
         if (isTenInchTablet && selectedProduct == null && paginatedProducts.isNotEmpty()) {
@@ -402,7 +354,11 @@ fun CategoryProductsDrilldown(
             onFirst = { viewModel.firstDrilldownPage() },
             onPrev = { viewModel.prevDrilldownPage() },
             onNext = { viewModel.nextDrilldownPage() },
-            onLast = { viewModel.lastDrilldownPage() }
+            onLast = { viewModel.lastDrilldownPage() },
+            onRefresh = {
+                viewModel.refreshDrilldown()
+                Toast.makeText(context, "List refreshed", Toast.LENGTH_SHORT).show()
+            }
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -445,7 +401,11 @@ fun CategoryProductsDrilldown(
                     onFirst = { viewModel.firstDrilldownPage() },
                     onPrev = { viewModel.prevDrilldownPage() },
                     onNext = { viewModel.nextDrilldownPage() },
-                    onLast = { viewModel.lastDrilldownPage() }
+                    onLast = { viewModel.lastDrilldownPage() },
+                    onRefresh = {
+                        viewModel.refreshDrilldown()
+                        Toast.makeText(context, "List refreshed", Toast.LENGTH_SHORT).show()
+                    }
                 )
             }
         }
@@ -462,10 +422,6 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
 
     val listState = rememberLazyListState()
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isRefreshing by remember { mutableStateOf(false) }
-    var pullOffset by remember { mutableStateOf(0f) }
-    val maxPull = 150f
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (PendingUploadState.supplierChanges.total > 0) {
@@ -484,7 +440,7 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${PendingUploadState.supplierChanges.total} Supplier changes were made by ${PendingUploadState.clientUserName ?: "client"}. Pull down or tap here to refresh.",
+                        text = "${PendingUploadState.supplierChanges.total} Supplier changes were made by ${PendingUploadState.clientUserName ?: "client"}. Tap here to refresh.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         fontWeight = FontWeight.Bold
@@ -525,38 +481,6 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(listState) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                        var currentDown = down
-                        pullOffset = 0f
-                        do {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull() ?: break
-                            if (change.pressed) {
-                                val dy = change.position.y - currentDown.position.y
-                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                if (dy > 0f && isAtTop) {
-                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
-                                    change.consume()
-                                }
-                                currentDown = change
-                            } else {
-                                if (pullOffset > 90f && !isRefreshing) {
-                                    isRefreshing = true
-                                    coroutineScope.launch {
-                                        viewModel.refreshSuppliers()
-                                        Toast.makeText(context, "Supplier card list updated successfully", Toast.LENGTH_SHORT).show()
-                                        delay(400L)
-                                        isRefreshing = false
-                                    }
-                                }
-                                pullOffset = 0f
-                                break
-                            }
-                        } while (true)
-                    }
-                }
         ) {
             LazyColumn(
                 state = listState,
@@ -585,19 +509,6 @@ fun SupplierSubTab(viewModel: BrowseViewModel) {
                     itemsIndexed(suppliers) { index, sup ->
                         SupplierCard(index = index + 1, supplier = sup, productCount = supplierProductCounts[sup.id] ?: 0, onClick = { viewModel.selectSupplier(sup) })
                     }
-                }
-            }
-
-            if (isRefreshing || pullOffset > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                ) {
-                    LinearProgressIndicator(
-                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
@@ -672,6 +583,7 @@ fun SupplierDetailDrilldown(
     val totalPages by viewModel.drilldownTotalPages.collectAsState()
     val totalRecords by viewModel.drilldownTotalRecords.collectAsState()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
 
     LaunchedEffect(paginatedProducts, isTenInchTablet) {
         if (isTenInchTablet && selectedProduct == null && paginatedProducts.isNotEmpty()) {
@@ -768,7 +680,11 @@ fun SupplierDetailDrilldown(
             onFirst = { viewModel.firstDrilldownPage() },
             onPrev = { viewModel.prevDrilldownPage() },
             onNext = { viewModel.nextDrilldownPage() },
-            onLast = { viewModel.lastDrilldownPage() }
+            onLast = { viewModel.lastDrilldownPage() },
+            onRefresh = {
+                viewModel.refreshDrilldown()
+                Toast.makeText(context, "List refreshed", Toast.LENGTH_SHORT).show()
+            }
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -811,7 +727,11 @@ fun SupplierDetailDrilldown(
                     onFirst = { viewModel.firstDrilldownPage() },
                     onPrev = { viewModel.prevDrilldownPage() },
                     onNext = { viewModel.nextDrilldownPage() },
-                    onLast = { viewModel.lastDrilldownPage() }
+                    onLast = { viewModel.lastDrilldownPage() },
+                    onRefresh = {
+                        viewModel.refreshDrilldown()
+                        Toast.makeText(context, "List refreshed", Toast.LENGTH_SHORT).show()
+                    }
                 )
             }
         }
@@ -937,10 +857,6 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
 
     val listState = rememberLazyListState()
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isRefreshing by remember { mutableStateOf(false) }
-    var pullOffset by remember { mutableStateOf(0f) }
-    val maxPull = 150f
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (PendingUploadState.customerChanges.total > 0) {
@@ -959,7 +875,7 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${PendingUploadState.customerChanges.total} Customer changes were made by ${PendingUploadState.clientUserName ?: "client"}. Pull down or tap here to refresh.",
+                        text = "${PendingUploadState.customerChanges.total} Customer changes were made by ${PendingUploadState.clientUserName ?: "client"}. Tap here to refresh.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         fontWeight = FontWeight.Bold
@@ -1000,38 +916,6 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(listState) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                        var currentDown = down
-                        pullOffset = 0f
-                        do {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull() ?: break
-                            if (change.pressed) {
-                                val dy = change.position.y - currentDown.position.y
-                                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                if (dy > 0f && isAtTop) {
-                                    pullOffset = (pullOffset + dy * 0.25f).coerceAtMost(maxPull)
-                                    change.consume()
-                                }
-                                currentDown = change
-                            } else {
-                                if (pullOffset > 90f && !isRefreshing) {
-                                    isRefreshing = true
-                                    coroutineScope.launch {
-                                        viewModel.refreshCustomers()
-                                        Toast.makeText(context, "Customer card list updated successfully", Toast.LENGTH_SHORT).show()
-                                        delay(400L)
-                                        isRefreshing = false
-                                    }
-                                }
-                                pullOffset = 0f
-                                break
-                            }
-                        } while (true)
-                    }
-                }
         ) {
             LazyColumn(
                 state = listState,
@@ -1060,19 +944,6 @@ fun CustomerSubTab(viewModel: BrowseViewModel) {
                     itemsIndexed(customers) { index, cust ->
                         CustomerCard(index = index + 1, customer = cust, productCount = customerProductCounts[cust.id] ?: 0, onClick = { viewModel.selectCustomer(cust) })
                     }
-                }
-            }
-
-            if (isRefreshing || pullOffset > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                ) {
-                    LinearProgressIndicator(
-                        progress = { (pullOffset / maxPull).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
@@ -1147,6 +1018,7 @@ fun CustomerDetailDrilldown(
     val totalPages by viewModel.drilldownTotalPages.collectAsState()
     val totalRecords by viewModel.drilldownTotalRecords.collectAsState()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
 
     LaunchedEffect(paginatedProducts, isTenInchTablet) {
         if (isTenInchTablet && selectedProduct == null && paginatedProducts.isNotEmpty()) {
@@ -1243,7 +1115,11 @@ fun CustomerDetailDrilldown(
             onFirst = { viewModel.firstDrilldownPage() },
             onPrev = { viewModel.prevDrilldownPage() },
             onNext = { viewModel.nextDrilldownPage() },
-            onLast = { viewModel.lastDrilldownPage() }
+            onLast = { viewModel.lastDrilldownPage() },
+            onRefresh = {
+                viewModel.refreshDrilldown()
+                Toast.makeText(context, "List refreshed", Toast.LENGTH_SHORT).show()
+            }
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -1286,7 +1162,11 @@ fun CustomerDetailDrilldown(
                     onFirst = { viewModel.firstDrilldownPage() },
                     onPrev = { viewModel.prevDrilldownPage() },
                     onNext = { viewModel.nextDrilldownPage() },
-                    onLast = { viewModel.lastDrilldownPage() }
+                    onLast = { viewModel.lastDrilldownPage() },
+                    onRefresh = {
+                        viewModel.refreshDrilldown()
+                        Toast.makeText(context, "List refreshed", Toast.LENGTH_SHORT).show()
+                    }
                 )
             }
         }
