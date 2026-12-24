@@ -1135,40 +1135,61 @@ fun ProductTabContent(
                                     productDao.insertVariant(variantEntity)
                                     savedVariants.add(variantEntity)
 
-                                    // Insert new supplier price history entry
-                                    val supHist = SupplierPriceHistEntity(
-                                        userId = user.id,
-                                        date = now,
-                                        variantId = variantEntity.id,
-                                        price = variantEntity.supplierPrice
-                                    )
-                                    productDao.insertSupplierPriceHist(supHist)
-
-                                    // Insert new default selling price history entry
-                                    val defaultCustHist = CustomerPriceHistEntity(
-                                        userId = user.id,
-                                        date = now,
-                                        variantId = variantEntity.id,
-                                        customerId = null,
-                                        isDeleted = 0,
-                                        isDefaultPrice = 1,
-                                        price = variantEntity.sellingPrice
-                                    )
-                                    productDao.insertCustomerPriceHist(defaultCustHist)
-
-                                    // Insert new custom price history entry for each custom price
-                                    for (cp in v.customPrices) {
-                                        if (cp.customer != null && cp.price.isNotBlank()) {
-                                            val custHist = CustomerPriceHistEntity(
+                                    // Insert new supplier price history entry only if price > 0.0 and changed
+                                    if (variantEntity.supplierPrice > 0.0) {
+                                        val existingSupHist = productDao.getSupplierPriceHistoryForVariant(variantEntity.id)
+                                        val latestSupPrice = existingSupHist.firstOrNull()?.price ?: 0.0
+                                        if (latestSupPrice != variantEntity.supplierPrice) {
+                                            val supHist = SupplierPriceHistEntity(
                                                 userId = user.id,
                                                 date = now,
                                                 variantId = variantEntity.id,
-                                                customerId = cp.customer.id,
-                                                isDeleted = 0,
-                                                isDefaultPrice = 0,
-                                                price = cp.price.toDoubleOrNull() ?: 0.0
+                                                price = variantEntity.supplierPrice
                                             )
-                                            productDao.insertCustomerPriceHist(custHist)
+                                            productDao.insertSupplierPriceHist(supHist)
+                                        }
+                                    }
+
+                                    // Insert new default selling price history entry only if price > 0.0 and changed
+                                    if (variantEntity.sellingPrice > 0.0) {
+                                        val existingCustHist = productDao.getCustomerPriceHistoryForVariant(variantEntity.id)
+                                        val latestDefaultHist = existingCustHist.firstOrNull { it.isDefaultPrice == 1 || it.customerId == null }
+                                        val latestSellPrice = latestDefaultHist?.price ?: 0.0
+                                        if (latestSellPrice != variantEntity.sellingPrice) {
+                                            val defaultCustHist = CustomerPriceHistEntity(
+                                                userId = user.id,
+                                                date = now,
+                                                variantId = variantEntity.id,
+                                                customerId = null,
+                                                isDeleted = 0,
+                                                isDefaultPrice = 1,
+                                                price = variantEntity.sellingPrice
+                                            )
+                                            productDao.insertCustomerPriceHist(defaultCustHist)
+                                        }
+                                    }
+
+                                    // Insert new custom price history entry for each custom price only if price > 0.0 and changed
+                                    for (cp in v.customPrices) {
+                                        if (cp.customer != null && cp.price.isNotBlank()) {
+                                            val pVal = cp.price.toDoubleOrNull() ?: 0.0
+                                            if (pVal > 0.0) {
+                                                val existingCustHist = productDao.getCustomerPriceHistoryForVariant(variantEntity.id)
+                                                val latestCustomHist = existingCustHist.firstOrNull { it.customerId == cp.customer.id && it.isDeleted == 0 }
+                                                val latestCustomPrice = latestCustomHist?.price ?: 0.0
+                                                if (latestCustomPrice != pVal) {
+                                                    val custHist = CustomerPriceHistEntity(
+                                                        userId = user.id,
+                                                        date = now,
+                                                        variantId = variantEntity.id,
+                                                        customerId = cp.customer.id,
+                                                        isDeleted = 0,
+                                                        isDefaultPrice = 0,
+                                                        price = pVal
+                                                    )
+                                                    productDao.insertCustomerPriceHist(custHist)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2582,7 +2603,7 @@ fun SupplierPriceHistoryDialog(
 
     LaunchedEffect(variantId) {
         withContext(Dispatchers.IO) {
-            val list = productDao.getSupplierPriceHistoryForVariant(variantId)
+            val list = productDao.getSupplierPriceHistoryForVariant(variantId).filter { it.price > 0.0 }
             val result = list.map { hist ->
                 val userObj = productDao.getUserById(hist.userId)
                 val userName = userObj?.userName ?: "System"
@@ -2705,7 +2726,7 @@ fun SellingPriceHistoryDialog(
     LaunchedEffect(variantId) {
         withContext(Dispatchers.IO) {
             val list = productDao.getCustomerPriceHistoryForVariant(variantId)
-                .filter { it.isDefaultPrice == 1 || it.customerId == null }
+                .filter { (it.isDefaultPrice == 1 || it.customerId == null) && it.price > 0.0 }
             val result = list.map { hist ->
                 val userObj = productDao.getUserById(hist.userId)
                 val userName = userObj?.userName ?: "System"
@@ -2837,7 +2858,7 @@ fun CustomerPriceHistoryDialog(
     LaunchedEffect(variantId, customerId) {
         withContext(Dispatchers.IO) {
             val list = productDao.getCustomerPriceHistoryForVariant(variantId)
-                .filter { it.customerId == customerId && it.isDeleted == 0 }
+                .filter { it.customerId == customerId && it.isDeleted == 0 && it.price > 0.0 }
             val result = list.map { hist ->
                 val userObj = productDao.getUserById(hist.userId)
                 val userName = userObj?.userName ?: "System"

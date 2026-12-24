@@ -193,27 +193,31 @@ object SampleDataInitializer {
                             productDao.insertVariant(variantEntity)
 
                             // Supplier Price Hist
-                            val supHist = SupplierPriceHistEntity(
-                                id = DeterministicUlid.generate("suphist:$variantId:$now"),
-                                userId = userId,
-                                date = now,
-                                variantId = variantId,
-                                price = supplierPrice
-                            )
-                            productDao.insertSupplierPriceHist(supHist)
+                            if (supplierPrice > 0.0) {
+                                val supHist = SupplierPriceHistEntity(
+                                    id = DeterministicUlid.generate("suphist:$variantId:$now"),
+                                    userId = userId,
+                                    date = now,
+                                    variantId = variantId,
+                                    price = supplierPrice
+                                )
+                                productDao.insertSupplierPriceHist(supHist)
+                            }
 
                             // Default Selling Price Hist
-                            val defaultCustHist = CustomerPriceHistEntity(
-                                id = DeterministicUlid.generate("custhist:default:$variantId:$now"),
-                                userId = userId,
-                                date = now,
-                                variantId = variantId,
-                                customerId = null,
-                                isDeleted = 0,
-                                isDefaultPrice = 1,
-                                price = sellingPrice
-                            )
-                            productDao.insertCustomerPriceHist(defaultCustHist)
+                            if (sellingPrice > 0.0) {
+                                val defaultCustHist = CustomerPriceHistEntity(
+                                    id = DeterministicUlid.generate("custhist:default:$variantId:$now"),
+                                    userId = userId,
+                                    date = now,
+                                    variantId = variantId,
+                                    customerId = null,
+                                    isDeleted = 0,
+                                    isDefaultPrice = 1,
+                                    price = sellingPrice
+                                )
+                                productDao.insertCustomerPriceHist(defaultCustHist)
+                            }
 
                             // Custom Pricing
                             val customPricingArray = vObj.optJSONArray("Custom Pricing")
@@ -222,7 +226,7 @@ object SampleDataInitializer {
                                     val cpObj = customPricingArray.getJSONObject(cpIdx)
                                     val customerName = cpObj.optString("Customer Name").trim()
                                     val customPrice = cpObj.optDouble("Custom Price", sellingPrice)
-                                    if (customerName.isNotEmpty()) {
+                                    if (customerName.isNotEmpty() && customPrice > 0.0) {
                                         var custId = customerMap[customerName]
                                         if (custId == null) {
                                             custId = DeterministicUlid.generate("customer:$customerName")

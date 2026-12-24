@@ -277,25 +277,44 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 productDao.insertVariant(variantEntity)
 
-                val supHist = SupplierPriceHistEntity(
-                    userId = userId,
-                    date = now,
-                    variantId = variantEntity.id
-                )
-                productDao.insertSupplierPriceHist(supHist)
+                if (variantEntity.supplierPrice > 0.0) {
+                    val supHist = SupplierPriceHistEntity(
+                        userId = userId,
+                        date = now,
+                        variantId = variantEntity.id,
+                        price = variantEntity.supplierPrice
+                    )
+                    productDao.insertSupplierPriceHist(supHist)
+                }
+
+                if (variantEntity.sellingPrice > 0.0) {
+                    val defaultCustHist = CustomerPriceHistEntity(
+                        userId = userId,
+                        date = now,
+                        variantId = variantEntity.id,
+                        customerId = null,
+                        isDeleted = 0,
+                        isDefaultPrice = 1,
+                        price = variantEntity.sellingPrice
+                    )
+                    productDao.insertCustomerPriceHist(defaultCustHist)
+                }
 
                 for (cp in v.customPrices) {
                     if (cp.customer != null && cp.price.isNotBlank()) {
-                        val custHist = CustomerPriceHistEntity(
-                            userId = userId,
-                            date = now,
-                            variantId = variantEntity.id,
-                            customerId = cp.customer.id,
-                            isDeleted = 0,
-                            isDefaultPrice = 0,
-                            price = cp.price.toDoubleOrNull() ?: 0.0
-                        )
-                        productDao.insertCustomerPriceHist(custHist)
+                        val pVal = cp.price.toDoubleOrNull() ?: 0.0
+                        if (pVal > 0.0) {
+                            val custHist = CustomerPriceHistEntity(
+                                userId = userId,
+                                date = now,
+                                variantId = variantEntity.id,
+                                customerId = cp.customer.id,
+                                isDeleted = 0,
+                                isDefaultPrice = 0,
+                                price = pVal
+                            )
+                            productDao.insertCustomerPriceHist(custHist)
+                        }
                     }
                 }
             }
