@@ -1106,6 +1106,50 @@ fun SettingsTabContent(
                 }
             }
         }
+
+        // About Section
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "About",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "App: Price List App",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                val apkBuildDate = remember {
+                    try {
+                        val appInfo = context.applicationInfo
+                        val sourceDir = appInfo.sourceDir
+                        val file = java.io.File(sourceDir)
+                        val lastMod = file.lastModified()
+                        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
+                        sdf.format(java.util.Date(lastMod))
+                    } catch (e: Exception) {
+                        "Unknown"
+                    }
+                }
+                Text(
+                    text = "APK Build Date: $apkBuildDate",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 
     // Server Chooser Dialog Popup for Client (YouTube style device picker)
