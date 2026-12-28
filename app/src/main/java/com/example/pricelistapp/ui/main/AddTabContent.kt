@@ -451,6 +451,11 @@ fun AddTabContent(
             debouncedQuery = searchQuery
         }
 
+        val hasExactMatch = remember(debouncedQuery, categories) {
+            if (debouncedQuery.isBlank()) false
+            else categories.any { it.name.equals(debouncedQuery.trim(), ignoreCase = true) }
+        }
+
         val displayedCategories = remember(debouncedQuery, categories, recentCategories) {
             if (debouncedQuery.isBlank()) {
                 recentCategories
@@ -482,11 +487,11 @@ fun AddTabContent(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    if (debouncedQuery.isNotBlank() && displayedCategories.isEmpty()) {
+                    if (debouncedQuery.isNotBlank() && !hasExactMatch) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 80.dp),
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             TextButton(
@@ -510,14 +515,20 @@ fun AddTabContent(
                                 Text("Add \"$debouncedQuery\" to the Database?", color = greenColor, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                    } else if (displayedCategories.isEmpty()) {
+                    }
+
+                    if (displayedCategories.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No categories found", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (debouncedQuery.isBlank()) "No recent categories" else "No categories found",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     } else {
                         if (debouncedQuery.isBlank()) {
@@ -649,6 +660,11 @@ fun AddTabContent(
             debouncedQuery = searchQuery
         }
 
+        val hasExactMatch = remember(debouncedQuery, suppliers) {
+            if (debouncedQuery.isBlank()) false
+            else suppliers.any { it.name.equals(debouncedQuery.trim(), ignoreCase = true) }
+        }
+
         val displayedSuppliers = remember(debouncedQuery, suppliers, recentSuppliers) {
             if (debouncedQuery.isBlank()) {
                 recentSuppliers
@@ -680,11 +696,11 @@ fun AddTabContent(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    if (debouncedQuery.isNotBlank() && displayedSuppliers.isEmpty()) {
+                    if (debouncedQuery.isNotBlank() && !hasExactMatch) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 80.dp),
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             TextButton(
@@ -708,14 +724,20 @@ fun AddTabContent(
                                 Text("Add \"$debouncedQuery\" to the Database?", color = greenColor, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                    } else if (displayedSuppliers.isEmpty()) {
+                    }
+
+                    if (displayedSuppliers.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No suppliers found", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (debouncedQuery.isBlank()) "No recent suppliers" else "No suppliers found",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     } else {
                         if (debouncedQuery.isBlank()) {
@@ -847,6 +869,11 @@ fun AddTabContent(
             debouncedQuery = searchQuery
         }
 
+        val hasExactMatch = remember(debouncedQuery, customers) {
+            if (debouncedQuery.isBlank()) false
+            else customers.any { it.name.equals(debouncedQuery.trim(), ignoreCase = true) }
+        }
+
         val displayedCustomers = remember(debouncedQuery, customers, recentCustomers) {
             if (debouncedQuery.isBlank()) {
                 recentCustomers
@@ -878,11 +905,11 @@ fun AddTabContent(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    if (debouncedQuery.isNotBlank() && displayedCustomers.isEmpty()) {
+                    if (debouncedQuery.isNotBlank() && !hasExactMatch) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 80.dp),
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             TextButton(
@@ -910,14 +937,20 @@ fun AddTabContent(
                                 Text("Add \"$debouncedQuery\" to the Database?", color = greenColor, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                    } else if (displayedCustomers.isEmpty()) {
+                    }
+
+                    if (displayedCustomers.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No customers found", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (debouncedQuery.isBlank()) "No recent customers" else "No customers found",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     } else {
                         if (debouncedQuery.isBlank()) {
