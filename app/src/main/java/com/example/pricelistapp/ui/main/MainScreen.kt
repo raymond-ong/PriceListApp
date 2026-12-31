@@ -156,6 +156,19 @@ fun MainScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        ProductEventBus.events.collect {
+            val currentSelectedId = selectedProduct?.product?.id
+            if (currentSelectedId != null) {
+                val db = AppDatabase.getInstance(context)
+                val freshP = db.productDao().getAllProductsWithVariants().find { it.product.id == currentSelectedId }
+                if (freshP != null) {
+                    selectedProduct = freshP
+                }
+            }
+        }
+    }
+
     // Clean up server on app exit / destroy
     DisposableEffect(Unit) {
         onDispose {
@@ -718,11 +731,17 @@ fun SettingsTabContent(
             val custs = db.customerDao().getAllCustomersRaw().filter { it.localChanges && it.isDeleted == 0 }
             val supps = db.supplierDao().getAllSuppliersRaw().filter { it.localChanges && it.isDeleted == 0 }
             localChangesCount = prods.size + custs.size + supps.size
+            localChangesProducts = prods
+            localChangesCustomers = custs
+            localChangesSuppliers = supps
         }
     }
 
     LaunchedEffect(Unit) {
         refreshLocalChangesCount()
+        ProductEventBus.events.collect {
+            refreshLocalChangesCount()
+        }
     }
 
     LaunchedEffect(uploadConflicts) {
@@ -1343,6 +1362,7 @@ fun SettingsTabContent(
                             Text("Product Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             prodConflicts.forEach { conflict ->
                                 ConflictCard(
+                                    indexNumber = downloadConflicts.indexOf(conflict) + 1,
                                     conflict = conflict,
                                     onTakeMaster = {
                                         scope.launch {
@@ -1373,6 +1393,7 @@ fun SettingsTabContent(
                             Text("Customer Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             custConflicts.forEach { conflict ->
                                 ConflictCard(
+                                    indexNumber = downloadConflicts.indexOf(conflict) + 1,
                                     conflict = conflict,
                                     onTakeMaster = {
                                         scope.launch {
@@ -1403,6 +1424,7 @@ fun SettingsTabContent(
                             Text("Supplier Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             suppConflicts.forEach { conflict ->
                                 ConflictCard(
+                                    indexNumber = downloadConflicts.indexOf(conflict) + 1,
                                     conflict = conflict,
                                     onTakeMaster = {
                                         scope.launch {
@@ -1684,6 +1706,7 @@ fun SettingsTabContent(
                             Text("Product Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             prodConflicts.forEach { conflict ->
                                 ConflictCard(
+                                    indexNumber = uploadConflicts.indexOf(conflict) + 1,
                                     conflict = conflict,
                                     onTakeMaster = {
                                         scope.launch {
@@ -1714,6 +1737,7 @@ fun SettingsTabContent(
                             Text("Customer Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             custConflicts.forEach { conflict ->
                                 ConflictCard(
+                                    indexNumber = uploadConflicts.indexOf(conflict) + 1,
                                     conflict = conflict,
                                     onTakeMaster = {
                                         scope.launch {
@@ -1744,6 +1768,7 @@ fun SettingsTabContent(
                             Text("Supplier Conflicts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             suppConflicts.forEach { conflict ->
                                 ConflictCard(
+                                    indexNumber = uploadConflicts.indexOf(conflict) + 1,
                                     conflict = conflict,
                                     onTakeMaster = {
                                         scope.launch {
@@ -1842,6 +1867,7 @@ fun SettingsTabContent(
 
 @Composable
 fun ConflictCard(
+    indexNumber: Int,
     conflict: ConflictItem,
     onTakeMaster: () -> Unit,
     onTakeLocal: () -> Unit,
@@ -1852,28 +1878,25 @@ fun ConflictCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "${conflict.type.uppercase()}: ${conflict.name}",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 3 Buttons on top
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(onClick = onTakeMaster, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
-                    Text("a. Take Master", style = MaterialTheme.typography.labelSmall)
-                }
-                Button(onClick = onTakeLocal, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
-                    Text("b. Take Local", style = MaterialTheme.typography.labelSmall)
-                }
-                Button(onClick = onCheckNextTime, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
-                    Text("c. Next Time", style = MaterialTheme.typography.labelSmall)
-                }
+                Text(
+                    text = "${conflict.type.uppercase()}: ${conflict.name}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "#$indexNumber",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (!conflict.errorMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -1883,10 +1906,6 @@ fun ConflictCard(
                     color = MaterialTheme.colorScheme.error
                 )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Divider()
-            Spacer(modifier = Modifier.height(8.dp))
 
             Text("Differences (Master vs Local):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(4.dp))
@@ -1905,6 +1924,26 @@ fun ConflictCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("$field: $localVal", style = MaterialTheme.typography.bodySmall)
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Divider()
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 3 Buttons at the bottom
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Button(onClick = onTakeMaster, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
+                    Text("Take Master", style = MaterialTheme.typography.labelSmall)
+                }
+                Button(onClick = onTakeLocal, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
+                    Text("Take Local", style = MaterialTheme.typography.labelSmall)
+                }
+                Button(onClick = onCheckNextTime, modifier = Modifier.weight(1.0f), contentPadding = PaddingValues(4.dp)) {
+                    Text("Resolve Next Time", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -2027,8 +2066,14 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
             applyProductVariantsAndHistories(prodDao, id, sObj)
             if (isDeleted == 1) summary.deletedProducts.add(name) else summary.addedProducts.add(name)
         } else {
-            if (serverUpdateDate > localP.lastUpdateDate) {
-                if (!localP.localChanges) {
+            if (localP.localChanges) {
+                val localVariants = prodDao.getAllVariantsRaw().filter { it.productId == localP.id }
+                val localObj = buildProductConflictObj(localP, localVariants)
+                val serverObj = buildServerProductConflictObj(sObj)
+                val diffs = computeJsonDiffs(serverObj, localObj)
+                conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
+            } else {
+                if (serverUpdateDate >= localP.lastUpdateDate) {
                     val entity = localP.copy(
                         name = name,
                         description = if (sObj.has("description") && !sObj.isNull("description")) sObj.getString("description") else null,
@@ -2042,15 +2087,6 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                     prodDao.insertProduct(entity)
                     applyProductVariantsAndHistories(prodDao, id, sObj)
                     if (isDeleted == 1 && localP.isDeleted == 0) summary.deletedProducts.add(name) else if (isDeleted == 0) summary.updatedProducts.add(name)
-                } else {
-                    val localObj = JSONObject().apply {
-                        put("name", localP.name)
-                        put("description", localP.description ?: JSONObject.NULL)
-                        put("catId", localP.catId)
-                        put("supplierId", localP.supplierId)
-                    }
-                    val diffs = computeJsonDiffs(sObj, localObj)
-                    conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
                 }
             }
         }
@@ -2079,8 +2115,13 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
             ))
             if (isDeleted == 1) summary.deletedCustomers.add(name) else summary.addedCustomers.add(name)
         } else {
-            if (serverUpdateDate > localC.lastUpdateDate) {
-                if (!localC.localChanges) {
+            if (localC.localChanges) {
+                val localObj = buildCustomerConflictObj(localC)
+                val serverObj = buildServerCustomerConflictObj(sObj)
+                val diffs = computeJsonDiffs(serverObj, localObj)
+                conflicts.add(ConflictItem("customer", id, localC.name, localObj, sObj, diffs))
+            } else {
+                if (serverUpdateDate >= localC.lastUpdateDate) {
                     custDao.insertCustomer(localC.copy(
                         name = name,
                         address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
@@ -2091,15 +2132,6 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                         localChanges = false
                     ))
                     if (isDeleted == 1 && localC.isDeleted == 0) summary.deletedCustomers.add(name) else if (isDeleted == 0) summary.updatedCustomers.add(name)
-                } else {
-                    val localObj = JSONObject().apply {
-                        put("name", localC.name)
-                        put("address", localC.address ?: JSONObject.NULL)
-                        put("contactNum", localC.contactNum ?: JSONObject.NULL)
-                        put("notes", localC.notes ?: JSONObject.NULL)
-                    }
-                    val diffs = computeJsonDiffs(sObj, localObj)
-                    conflicts.add(ConflictItem("customer", id, localC.name, localObj, sObj, diffs))
                 }
             }
         }
@@ -2128,8 +2160,13 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
             ))
             if (isDeleted == 1) summary.deletedSuppliers.add(name) else summary.addedSuppliers.add(name)
         } else {
-            if (serverUpdateDate > localS.lastUpdateDate) {
-                if (!localS.localChanges) {
+            if (localS.localChanges) {
+                val localObj = buildSupplierConflictObj(localS)
+                val serverObj = buildServerSupplierConflictObj(sObj)
+                val diffs = computeJsonDiffs(serverObj, localObj)
+                conflicts.add(ConflictItem("supplier", id, localS.name, localObj, sObj, diffs))
+            } else {
+                if (serverUpdateDate >= localS.lastUpdateDate) {
                     suppDao.insertSupplier(localS.copy(
                         name = name,
                         address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
@@ -2140,15 +2177,6 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                         localChanges = false
                     ))
                     if (isDeleted == 1 && localS.isDeleted == 0) summary.deletedSuppliers.add(name) else if (isDeleted == 0) summary.updatedSuppliers.add(name)
-                } else {
-                    val localObj = JSONObject().apply {
-                        put("name", localS.name)
-                        put("address", localS.address ?: JSONObject.NULL)
-                        put("contactNum", localS.contactNum ?: JSONObject.NULL)
-                        put("notes", localS.notes ?: JSONObject.NULL)
-                    }
-                    val diffs = computeJsonDiffs(sObj, localObj)
-                    conflicts.add(ConflictItem("supplier", id, localS.name, localObj, sObj, diffs))
                 }
             }
         }
@@ -2168,13 +2196,10 @@ suspend fun parseUploadConflicts(context: android.content.Context, conflictsObj:
         val id = sObj.getString("id")
         val localP = db.productDao().getAllProductsRaw().find { it.id == id }
         if (localP != null) {
-            val localObj = JSONObject().apply {
-                put("name", localP.name)
-                put("description", localP.description ?: JSONObject.NULL)
-                put("catId", localP.catId)
-                put("supplierId", localP.supplierId)
-            }
-            val diffs = computeJsonDiffs(sObj, localObj)
+            val localVariants = db.productDao().getAllVariantsRaw().filter { it.productId == localP.id }
+            val localObj = buildProductConflictObj(localP, localVariants)
+            val serverObj = buildServerProductConflictObj(sObj)
+            val diffs = computeJsonDiffs(serverObj, localObj)
             conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
         }
     }
@@ -2185,13 +2210,9 @@ suspend fun parseUploadConflicts(context: android.content.Context, conflictsObj:
         val id = sObj.getString("id")
         val localC = db.customerDao().getAllCustomersRaw().find { it.id == id }
         if (localC != null) {
-            val localObj = JSONObject().apply {
-                put("name", localC.name)
-                put("address", localC.address ?: JSONObject.NULL)
-                put("contactNum", localC.contactNum ?: JSONObject.NULL)
-                put("notes", localC.notes ?: JSONObject.NULL)
-            }
-            val diffs = computeJsonDiffs(sObj, localObj)
+            val localObj = buildCustomerConflictObj(localC)
+            val serverObj = buildServerCustomerConflictObj(sObj)
+            val diffs = computeJsonDiffs(serverObj, localObj)
             conflicts.add(ConflictItem("customer", id, localC.name, localObj, sObj, diffs))
         }
     }
@@ -2202,18 +2223,91 @@ suspend fun parseUploadConflicts(context: android.content.Context, conflictsObj:
         val id = sObj.getString("id")
         val localS = db.supplierDao().getAllSuppliersRaw().find { it.id == id }
         if (localS != null) {
-            val localObj = JSONObject().apply {
-                put("name", localS.name)
-                put("address", localS.address ?: JSONObject.NULL)
-                put("contactNum", localS.contactNum ?: JSONObject.NULL)
-                put("notes", localS.notes ?: JSONObject.NULL)
-            }
-            val diffs = computeJsonDiffs(sObj, localObj)
+            val localObj = buildSupplierConflictObj(localS)
+            val serverObj = buildServerSupplierConflictObj(sObj)
+            val diffs = computeJsonDiffs(serverObj, localObj)
             conflicts.add(ConflictItem("supplier", id, localS.name, localObj, sObj, diffs))
         }
     }
 
     conflicts
+}
+
+fun buildProductConflictObj(prod: ProductEntity, variants: List<ProductVariantEntity>): JSONObject {
+    val df = java.text.DecimalFormat("#,##0.00")
+    return JSONObject().apply {
+        put("name", prod.name)
+        put("description", prod.description ?: "")
+        put("isDeleted", if (prod.isDeleted == 1) "Deleted" else "0")
+        for (v in variants) {
+            put("${v.name} - Supplier Price", "₱${df.format(v.supplierPrice)}")
+            put("${v.name} - Selling Price", "₱${df.format(v.sellingPrice)}")
+        }
+    }
+}
+
+fun buildServerProductConflictObj(sObj: JSONObject): JSONObject {
+    val df = java.text.DecimalFormat("#,##0.00")
+    val res = JSONObject()
+    res.put("name", sObj.optString("name", ""))
+    res.put("description", sObj.optString("description", ""))
+    res.put("isDeleted", if (sObj.optInt("isDeleted", 0) == 1) "Deleted" else "0")
+    val vArr = sObj.optJSONArray("variants") ?: JSONArray()
+    for (i in 0 until vArr.length()) {
+        val vObj = vArr.optJSONObject(i) ?: continue
+        val vName = vObj.optString("name", "Variant")
+        val supPrice = vObj.optDouble("supplierPrice", 0.0)
+        val sellPrice = vObj.optDouble("sellingPrice", 0.0)
+        res.put("$vName - Supplier Price", "₱${df.format(supPrice)}")
+        res.put("$vName - Selling Price", "₱${df.format(sellPrice)}")
+    }
+    return res
+}
+
+fun buildCustomerConflictObj(cust: CustomerEntity): JSONObject {
+    return JSONObject().apply {
+        put("name", cust.name)
+        put("address", cust.address ?: "")
+        put("contactNum", cust.contactNum ?: "")
+        put("notes", cust.notes ?: "")
+        put("isDeleted", if (cust.isDeleted == 1) "Deleted" else "0")
+    }
+}
+
+fun buildServerCustomerConflictObj(sObj: JSONObject): JSONObject {
+    return JSONObject().apply {
+        put("name", sObj.optString("name", ""))
+        put("address", if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else "")
+        put("contactNum", if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else "")
+        put("notes", if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else "")
+        put("isDeleted", if (sObj.optInt("isDeleted", 0) == 1) "Deleted" else "0")
+    }
+}
+
+fun buildSupplierConflictObj(supp: SupplierEntity): JSONObject {
+    return JSONObject().apply {
+        put("name", supp.name)
+        put("address", supp.address ?: "")
+        put("contactNum", supp.contactNum ?: "")
+        put("notes", supp.notes ?: "")
+        put("isDeleted", if (supp.isDeleted == 1) "Deleted" else "0")
+    }
+}
+
+fun buildServerSupplierConflictObj(sObj: JSONObject): JSONObject {
+    return JSONObject().apply {
+        put("name", sObj.optString("name", ""))
+        put("address", if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else "")
+        put("contactNum", if (sObj.has("contactNum") && !sObj.isNull("contactNum")) sObj.getString("contactNum") else "")
+        put("notes", if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else "")
+        put("isDeleted", if (sObj.optInt("isDeleted", 0) == 1) "Deleted" else "0")
+    }
+}
+
+fun isValueEmptyOrNone(value: String?): Boolean {
+    if (value == null) return true
+    val v = value.trim()
+    return v.isBlank() || v.equals("(none)", ignoreCase = true) || v.equals("null", ignoreCase = true)
 }
 
 fun computeJsonDiffs(serverObj: JSONObject, localObj: JSONObject): List<Triple<String, String, String>> {
@@ -2223,11 +2317,14 @@ fun computeJsonDiffs(serverObj: JSONObject, localObj: JSONObject): List<Triple<S
     localObj.keys().forEach { keys.add(it) }
 
     for (key in keys) {
-        if (key == "id" || key == "lastUpdateDate" || key == "localChanges" || key == "lastModifiedDate" || key == "variants") continue
-        val serverVal = serverObj.optString(key, "")
-        val localVal = localObj.optString(key, "")
+        if (key == "id" || key == "lastUpdateDate" || key == "localChanges" || key == "lastModifiedDate") continue
+        val serverVal = serverObj.optString(key, "(none)")
+        val localVal = localObj.optString(key, "(none)")
+
+        if (isValueEmptyOrNone(serverVal) && isValueEmptyOrNone(localVal)) continue
+
         if (serverVal != localVal) {
-            diffs.add(Triple(key, serverVal, localVal))
+            diffs.add(Triple(key, serverVal.ifBlank { "(none)" }, localVal.ifBlank { "(none)" }))
         }
     }
     return diffs
