@@ -252,9 +252,11 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
                     ToastHelper.show(getApplication(), "Supplier '$trimmedName' already exists", ToastType.ERROR)
                     return@launch
                 }
+                val baseDate = if (sup.baseLastUpdateDate != 0L) sup.baseLastUpdateDate else sup.lastUpdateDate
                 val updated = sup.copy(
                     name = trimmedName,
                     lastUpdateDate = System.currentTimeMillis(),
+                    baseLastUpdateDate = baseDate,
                     localChanges = true
                 )
                 supplierDao.updateSupplier(updated)
@@ -280,9 +282,11 @@ class BrowseViewModel(application: Application) : AndroidViewModel(application) 
                     ToastHelper.show(getApplication(), "Customer '$trimmedName' already exists", ToastType.ERROR)
                     return@launch
                 }
+                val baseDate = if (cust.baseLastUpdateDate != 0L) cust.baseLastUpdateDate else cust.lastUpdateDate
                 val updated = cust.copy(
                     name = trimmedName,
                     lastUpdateDate = System.currentTimeMillis(),
+                    baseLastUpdateDate = baseDate,
                     localChanges = true
                 )
                 customerDao.updateCustomer(updated)

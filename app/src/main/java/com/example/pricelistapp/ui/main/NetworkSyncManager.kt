@@ -203,6 +203,7 @@ class NetworkSyncManager(private val context: Context) {
                 put("supplierId", pwv.product.supplierId)
                 put("lastModifiedDate", pwv.product.lastModifiedDate)
                 put("lastUpdateDate", pwv.product.lastUpdateDate)
+                put("baseLastUpdateDate", if (pwv.product.baseLastUpdateDate != 0L) pwv.product.baseLastUpdateDate else pwv.product.lastUpdateDate)
                 put("isDeleted", pwv.product.isDeleted)
                 put("localChanges", pwv.product.localChanges)
 
@@ -244,9 +245,21 @@ class NetworkSyncManager(private val context: Context) {
                         })
                     }
                 }
+                val notesArray = JSONArray()
+                val notes = db.productDao().getNotesForProduct(pwv.product.id)
+                for (n in notes) {
+                    notesArray.put(JSONObject().apply {
+                        put("id", n.id)
+                        put("productId", n.productId)
+                        put("notes", n.notes)
+                        put("lastModifiedDate", n.lastModifiedDate)
+                        put("lastModifiedUser", n.lastModifiedUser)
+                    })
+                }
                 put("variants", variantsArray)
                 put("supplierPriceHist", supHistArray)
                 put("customerPriceHist", custHistArray)
+                put("productNotes", notesArray)
             }
             productsArray.put(pObj)
         }
@@ -261,6 +274,7 @@ class NetworkSyncManager(private val context: Context) {
                 put("notes", c.notes ?: JSONObject.NULL)
                 put("isDeleted", c.isDeleted)
                 put("lastUpdateDate", c.lastUpdateDate)
+                put("baseLastUpdateDate", if (c.baseLastUpdateDate != 0L) c.baseLastUpdateDate else c.lastUpdateDate)
                 put("localChanges", c.localChanges)
             })
         }
@@ -275,6 +289,7 @@ class NetworkSyncManager(private val context: Context) {
                 put("notes", s.notes ?: JSONObject.NULL)
                 put("isDeleted", s.isDeleted)
                 put("lastUpdateDate", s.lastUpdateDate)
+                put("baseLastUpdateDate", if (s.baseLastUpdateDate != 0L) s.baseLastUpdateDate else s.lastUpdateDate)
                 put("localChanges", s.localChanges)
             })
         }
@@ -290,6 +305,78 @@ class NetworkSyncManager(private val context: Context) {
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
+    }
+
+    private suspend fun serializeProduct(db: AppDatabase, productId: String): JSONObject? {
+        val pwv = db.productDao().getAllProductsWithVariantsRaw().find { it.product.id == productId } ?: return null
+        val p = pwv.product
+        val pObj = JSONObject().apply {
+            put("id", p.id)
+            put("name", p.name)
+            put("description", p.description ?: JSONObject.NULL)
+            put("catId", p.catId)
+            put("supplierId", p.supplierId)
+            put("lastModifiedDate", p.lastModifiedDate)
+            put("lastUpdateDate", p.lastUpdateDate)
+            put("baseLastUpdateDate", if (p.baseLastUpdateDate != 0L) p.baseLastUpdateDate else p.lastUpdateDate)
+            put("isDeleted", p.isDeleted)
+            put("localChanges", p.localChanges)
+
+            val variantsArray = JSONArray()
+            val supHistArray = JSONArray()
+            val custHistArray = JSONArray()
+
+            for (v in pwv.variants) {
+                variantsArray.put(JSONObject().apply {
+                    put("id", v.id)
+                    put("productId", v.productId)
+                    put("name", v.name)
+                    put("supplierPrice", v.supplierPrice)
+                    put("sellingPrice", v.sellingPrice)
+                })
+
+                val supHists = db.productDao().getSupplierPriceHistoryForVariant(v.id)
+                for (sh in supHists) {
+                    supHistArray.put(JSONObject().apply {
+                        put("id", sh.id)
+                        put("userId", sh.userId)
+                        put("date", sh.date)
+                        put("variantId", sh.variantId)
+                        put("price", sh.price)
+                    })
+                }
+
+                val custHists = db.productDao().getCustomerPriceHistoryForVariant(v.id)
+                for (ch in custHists) {
+                    custHistArray.put(JSONObject().apply {
+                        put("id", ch.id)
+                        put("userId", ch.userId)
+                        put("date", ch.date)
+                        put("variantId", ch.variantId)
+                        put("customerId", ch.customerId ?: JSONObject.NULL)
+                        put("isDeleted", ch.isDeleted)
+                        put("isDefaultPrice", ch.isDefaultPrice)
+                        put("price", ch.price)
+                    })
+                }
+            }
+            val notesArray = JSONArray()
+            val notes = db.productDao().getNotesForProduct(p.id)
+            for (n in notes) {
+                notesArray.put(JSONObject().apply {
+                    put("id", n.id)
+                    put("productId", n.productId)
+                    put("notes", n.notes)
+                    put("lastModifiedDate", n.lastModifiedDate)
+                    put("lastModifiedUser", n.lastModifiedUser)
+                })
+            }
+            put("variants", variantsArray)
+            put("supplierPriceHist", supHistArray)
+            put("customerPriceHist", custHistArray)
+            put("productNotes", notesArray)
+        }
+        return pObj
     }
 
     private suspend fun processUploadAll(db: AppDatabase, dataObj: JSONObject, clientUser: String): JSONObject = withContext(Dispatchers.IO) {
@@ -311,9 +398,10 @@ class NetworkSyncManager(private val context: Context) {
             val pObj = prodsArr.getJSONObject(i)
             val id = pObj.getString("id")
             val isDeleted = pObj.optInt("isDeleted", 0)
+            val clientLastUpdate = pObj.optLong("lastUpdateDate", 0L)
             val existingP = prodDao.getAllProductsRaw().find { it.id == id }
-            if (existingP != null && existingP.localChanges) {
-                val masterPObj = JSONObject().apply {
+            if (existingP != null && clientLastUpdate != 0L && existingP.lastUpdateDate != 0L && existingP.lastUpdateDate != clientLastUpdate) {
+                val masterPObj = serializeProduct(db, existingP.id) ?: JSONObject().apply {
                     put("id", existingP.id)
                     put("name", existingP.name)
                     put("description", existingP.description ?: JSONObject.NULL)
@@ -376,6 +464,18 @@ class NetworkSyncManager(private val context: Context) {
                         price = hObj.getDouble("price")
                     ))
                 }
+                val notesArr = pObj.optJSONArray("productNotes") ?: JSONArray()
+                prodDao.deleteNotesForProduct(id)
+                for (nIdx in 0 until notesArr.length()) {
+                    val nObj = notesArr.getJSONObject(nIdx)
+                    prodDao.insertProductNote(ProductNoteEntity(
+                        id = nObj.getString("id"),
+                        productId = id,
+                        notes = nObj.getString("notes"),
+                        lastModifiedDate = nObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+                        lastModifiedUser = nObj.getString("lastModifiedUser")
+                    ))
+                }
                 prodList.add(Triple(id, isDeleted, "product"))
             }
         }
@@ -386,8 +486,9 @@ class NetworkSyncManager(private val context: Context) {
             val cObj = custsArr.getJSONObject(i)
             val id = cObj.getString("id")
             val isDeleted = cObj.optInt("isDeleted", 0)
+            val clientLastUpdate = cObj.optLong("lastUpdateDate", 0L)
             val existingC = custsArrRaw(custDao, id)
-            if (existingC != null && existingC.localChanges) {
+            if (existingC != null && clientLastUpdate != 0L && existingC.lastUpdateDate != 0L && existingC.lastUpdateDate != clientLastUpdate) {
                 val masterCObj = JSONObject().apply {
                     put("id", existingC.id)
                     put("name", existingC.name)
@@ -421,8 +522,9 @@ class NetworkSyncManager(private val context: Context) {
             val sObj = suppsArr.getJSONObject(i)
             val id = sObj.getString("id")
             val isDeleted = sObj.optInt("isDeleted", 0)
+            val clientLastUpdate = sObj.optLong("lastUpdateDate", 0L)
             val existingS = suppsArrRaw(suppDao, id)
-            if (existingS != null && existingS.localChanges) {
+            if (existingS != null && clientLastUpdate != 0L && existingS.lastUpdateDate != 0L && existingS.lastUpdateDate != clientLastUpdate) {
                 val masterSObj = JSONObject().apply {
                     put("id", existingS.id)
                     put("name", existingS.name)
@@ -575,6 +677,18 @@ class NetworkSyncManager(private val context: Context) {
                         isDeleted = hObj.optInt("isDeleted", 0),
                         isDefaultPrice = hObj.optInt("isDefaultPrice", 0),
                         price = hObj.getDouble("price")
+                    ))
+                }
+                val notesArr = dataObj.optJSONArray("productNotes") ?: JSONArray()
+                prodDao.deleteNotesForProduct(id)
+                for (nIdx in 0 until notesArr.length()) {
+                    val nObj = notesArr.getJSONObject(nIdx)
+                    prodDao.insertProductNote(ProductNoteEntity(
+                        id = nObj.getString("id"),
+                        productId = id,
+                        notes = nObj.getString("notes"),
+                        lastModifiedDate = nObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+                        lastModifiedUser = nObj.getString("lastModifiedUser")
                     ))
                 }
             }

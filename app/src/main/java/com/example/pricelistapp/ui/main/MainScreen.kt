@@ -1537,6 +1537,7 @@ fun SettingsTabContent(
                                             put("supplierId", pwv.product.supplierId)
                                             put("lastModifiedDate", pwv.product.lastModifiedDate)
                                             put("lastUpdateDate", pwv.product.lastUpdateDate)
+                                            put("baseLastUpdateDate", if (pwv.product.baseLastUpdateDate != 0L) pwv.product.baseLastUpdateDate else pwv.product.lastUpdateDate)
                                             put("isDeleted", pwv.product.isDeleted)
                                             put("localChanges", pwv.product.localChanges)
                                             val vArr = JSONArray()
@@ -1563,6 +1564,7 @@ fun SettingsTabContent(
                                             put("notes", c.notes ?: JSONObject.NULL)
                                             put("isDeleted", c.isDeleted)
                                             put("lastUpdateDate", c.lastUpdateDate)
+                                            put("baseLastUpdateDate", if (c.baseLastUpdateDate != 0L) c.baseLastUpdateDate else c.lastUpdateDate)
                                             put("localChanges", c.localChanges)
                                         })
                                     }
@@ -1577,6 +1579,7 @@ fun SettingsTabContent(
                                             put("notes", s.notes ?: JSONObject.NULL)
                                             put("isDeleted", s.isDeleted)
                                             put("lastUpdateDate", s.lastUpdateDate)
+                                            put("baseLastUpdateDate", if (s.baseLastUpdateDate != 0L) s.baseLastUpdateDate else s.lastUpdateDate)
                                             put("localChanges", s.localChanges)
                                         })
                                     }
@@ -2029,6 +2032,19 @@ suspend fun applyProductVariantsAndHistories(prodDao: ProductDao, productId: Str
             price = hObj.getDouble("price")
         ))
     }
+
+    val notesArr = sObj.optJSONArray("productNotes") ?: JSONArray()
+    prodDao.deleteNotesForProduct(productId)
+    for (nIdx in 0 until notesArr.length()) {
+        val nObj = notesArr.getJSONObject(nIdx)
+        prodDao.insertProductNote(ProductNoteEntity(
+            id = nObj.getString("id"),
+            productId = productId,
+            notes = nObj.getString("notes"),
+            lastModifiedDate = nObj.optLong("lastModifiedDate", System.currentTimeMillis()),
+            lastModifiedUser = nObj.getString("lastModifiedUser")
+        ))
+    }
 }
 
 suspend fun processDownloadResult(context: android.content.Context, resultData: JSONObject): Pair<List<ConflictItem>, String> = withContext(Dispatchers.IO) {
@@ -2047,6 +2063,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
         val id = sObj.getString("id")
         val name = sObj.getString("name")
         val serverUpdateDate = sObj.optLong("lastUpdateDate", 0L)
+        val baseUpdateDate = sObj.optLong("baseLastUpdateDate", serverUpdateDate)
         val isDeleted = sObj.optInt("isDeleted", 0)
         val localP = prodDao.getAllProductsRaw().find { it.id == id }
 
@@ -2060,6 +2077,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                 lastModifiedDate = sObj.optLong("lastModifiedDate", System.currentTimeMillis()),
                 isDeleted = isDeleted,
                 lastUpdateDate = serverUpdateDate,
+                baseLastUpdateDate = baseUpdateDate,
                 localChanges = false
             )
             prodDao.insertProduct(entity)
@@ -2073,7 +2091,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                 val diffs = computeJsonDiffs(serverObj, localObj)
                 conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
             } else {
-                if (serverUpdateDate >= localP.lastUpdateDate) {
+                if (serverUpdateDate > localP.lastUpdateDate) {
                     val entity = localP.copy(
                         name = name,
                         description = if (sObj.has("description") && !sObj.isNull("description")) sObj.getString("description") else null,
@@ -2082,6 +2100,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                         lastModifiedDate = sObj.optLong("lastModifiedDate", System.currentTimeMillis()),
                         isDeleted = isDeleted,
                         lastUpdateDate = serverUpdateDate,
+                        baseLastUpdateDate = baseUpdateDate,
                         localChanges = false
                     )
                     prodDao.insertProduct(entity)
@@ -2099,6 +2118,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
         val id = sObj.getString("id")
         val name = sObj.getString("name")
         val serverUpdateDate = sObj.optLong("lastUpdateDate", 0L)
+        val baseUpdateDate = sObj.optLong("baseLastUpdateDate", serverUpdateDate)
         val isDeleted = sObj.optInt("isDeleted", 0)
         val localC = custDao.getAllCustomersRaw().find { it.id == id }
 
@@ -2111,6 +2131,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                 notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
                 isDeleted = isDeleted,
                 lastUpdateDate = serverUpdateDate,
+                baseLastUpdateDate = baseUpdateDate,
                 localChanges = false
             ))
             if (isDeleted == 1) summary.deletedCustomers.add(name) else summary.addedCustomers.add(name)
@@ -2121,7 +2142,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                 val diffs = computeJsonDiffs(serverObj, localObj)
                 conflicts.add(ConflictItem("customer", id, localC.name, localObj, sObj, diffs))
             } else {
-                if (serverUpdateDate >= localC.lastUpdateDate) {
+                if (serverUpdateDate > localC.lastUpdateDate) {
                     custDao.insertCustomer(localC.copy(
                         name = name,
                         address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
@@ -2129,6 +2150,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                         notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
                         isDeleted = isDeleted,
                         lastUpdateDate = serverUpdateDate,
+                        baseLastUpdateDate = baseUpdateDate,
                         localChanges = false
                     ))
                     if (isDeleted == 1 && localC.isDeleted == 0) summary.deletedCustomers.add(name) else if (isDeleted == 0) summary.updatedCustomers.add(name)
@@ -2144,6 +2166,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
         val id = sObj.getString("id")
         val name = sObj.getString("name")
         val serverUpdateDate = sObj.optLong("lastUpdateDate", 0L)
+        val baseUpdateDate = sObj.optLong("baseLastUpdateDate", serverUpdateDate)
         val isDeleted = sObj.optInt("isDeleted", 0)
         val localS = suppDao.getAllSuppliersRaw().find { it.id == id }
 
@@ -2156,6 +2179,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                 notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
                 isDeleted = isDeleted,
                 lastUpdateDate = serverUpdateDate,
+                baseLastUpdateDate = baseUpdateDate,
                 localChanges = false
             ))
             if (isDeleted == 1) summary.deletedSuppliers.add(name) else summary.addedSuppliers.add(name)
@@ -2166,7 +2190,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                 val diffs = computeJsonDiffs(serverObj, localObj)
                 conflicts.add(ConflictItem("supplier", id, localS.name, localObj, sObj, diffs))
             } else {
-                if (serverUpdateDate >= localS.lastUpdateDate) {
+                if (serverUpdateDate > localS.lastUpdateDate) {
                     suppDao.insertSupplier(localS.copy(
                         name = name,
                         address = if (sObj.has("address") && !sObj.isNull("address")) sObj.getString("address") else null,
@@ -2174,6 +2198,7 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
                         notes = if (sObj.has("notes") && !sObj.isNull("notes")) sObj.getString("notes") else null,
                         isDeleted = isDeleted,
                         lastUpdateDate = serverUpdateDate,
+                        baseLastUpdateDate = baseUpdateDate,
                         localChanges = false
                     ))
                     if (isDeleted == 1 && localS.isDeleted == 0) summary.deletedSuppliers.add(name) else if (isDeleted == 0) summary.updatedSuppliers.add(name)
@@ -2439,9 +2464,21 @@ suspend fun applyTakeLocal(context: android.content.Context, sInfo: NsdServiceIn
                     })
                 }
             }
+            val notesArr = JSONArray()
+            val notes = db.productDao().getNotesForProduct(conflict.id)
+            for (n in notes) {
+                notesArr.put(JSONObject().apply {
+                    put("id", n.id)
+                    put("productId", n.productId)
+                    put("notes", n.notes)
+                    put("lastModifiedDate", n.lastModifiedDate)
+                    put("lastModifiedUser", n.lastModifiedUser)
+                })
+            }
             dataObj.put("variants", vArr)
             dataObj.put("supplierPriceHist", supHistArr)
             dataObj.put("customerPriceHist", custHistArr)
+            dataObj.put("productNotes", notesArr)
         }
         "customer" -> {
             val c = db.customerDao().getAllCustomersRaw().find { it.id == conflict.id } ?: return@withContext "Local record not found"

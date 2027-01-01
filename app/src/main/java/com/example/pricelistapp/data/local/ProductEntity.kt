@@ -22,6 +22,8 @@ data class ProductEntity(
     val isDeleted: Int = 0,
     @ColumnInfo(name = "last_update_date")
     val lastUpdateDate: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "base_last_update_date")
+    val baseLastUpdateDate: Long = 0L,
     @ColumnInfo(name = "local_changes")
     val localChanges: Boolean = true
 )

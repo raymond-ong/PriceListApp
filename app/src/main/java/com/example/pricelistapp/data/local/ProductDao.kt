@@ -86,6 +86,9 @@ interface ProductDao {
     @Query("DELETE FROM product_notes WHERE id = :noteId")
     suspend fun deleteProductNote(noteId: String)
 
+    @Query("DELETE FROM product_notes WHERE product_id = :productId")
+    suspend fun deleteNotesForProduct(productId: String)
+
     @Query("SELECT * FROM product_notes WHERE product_id = :productId ORDER BY last_modified_date DESC")
     suspend fun getNotesForProduct(productId: String): List<ProductNoteEntity>
 

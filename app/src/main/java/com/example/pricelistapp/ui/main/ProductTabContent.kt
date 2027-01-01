@@ -1138,6 +1138,7 @@ fun ProductTabContent(
                                     productNotes = refreshedNotes
                                 }
 
+                                val baseDate = if (currentProduct.baseLastUpdateDate != 0L) currentProduct.baseLastUpdateDate else currentProduct.lastUpdateDate
                                 val updatedProduct = currentProduct.copy(
                                     name = trimmedName,
                                     description = editedDescription.trim().ifEmpty { null },
@@ -1145,6 +1146,7 @@ fun ProductTabContent(
                                     supplierId = selectedSupplierForEdit?.id ?: "",
                                     lastModifiedDate = now,
                                     lastUpdateDate = now,
+                                    baseLastUpdateDate = baseDate,
                                     localChanges = true,
                                     lastModifiedUserId = user.id
                                 )

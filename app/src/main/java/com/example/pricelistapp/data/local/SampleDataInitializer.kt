@@ -148,6 +148,7 @@ object SampleDataInitializer {
                             notes = null,
                             isDeleted = 0,
                             lastUpdateDate = now,
+                            baseLastUpdateDate = now,
                             localChanges = false
                         )
                         try {
@@ -167,6 +168,7 @@ object SampleDataInitializer {
                         lastModifiedDate = now,
                         isDeleted = 0,
                         lastUpdateDate = now,
+                        baseLastUpdateDate = now,
                         localChanges = false
                     )
                     productDao.insertProduct(productEntity)
@@ -238,6 +240,7 @@ object SampleDataInitializer {
                                                 notes = null,
                                                 isDeleted = 0,
                                                 lastUpdateDate = now,
+                                                baseLastUpdateDate = now,
                                                 localChanges = false
                                             )
                                             try {

@@ -194,6 +194,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         val entity = SupplierEntity(
             name = trimmed,
             lastUpdateDate = System.currentTimeMillis(),
+            baseLastUpdateDate = System.currentTimeMillis(),
             localChanges = true
         )
         supplierDao.insertSupplier(entity)
@@ -216,6 +217,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         val entity = CustomerEntity(
             name = trimmed,
             lastUpdateDate = System.currentTimeMillis(),
+            baseLastUpdateDate = System.currentTimeMillis(),
             localChanges = true
         )
         customerDao.insertCustomer(entity)
@@ -258,6 +260,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
                 supplierId = selectedSupplier?.id ?: "",
                 lastModifiedDate = now,
                 lastUpdateDate = now,
+                baseLastUpdateDate = now,
                 localChanges = true
             )
             productDao.insertProduct(productEntity)
