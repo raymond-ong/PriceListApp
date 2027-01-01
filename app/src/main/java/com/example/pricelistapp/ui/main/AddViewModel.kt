@@ -91,8 +91,10 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         initialNotes = notes
     }
 
-    fun addVariant() {
-        variants = variants + ProductVariantFormState()
+    fun addVariant(): ProductVariantFormState {
+        val v = ProductVariantFormState()
+        variants = variants + v
+        return v
     }
 
     fun updateVariantName(variantId: String, name: String) {
@@ -112,14 +114,16 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         variants = variants.filter { it.id != variantId }
     }
 
-    fun addCustomPrice(variantId: String) {
+    fun addCustomPrice(variantId: String): CustomPriceFormState {
+        val cp = CustomPriceFormState()
         variants = variants.map { variant ->
             if (variant.id == variantId) {
-                variant.copy(customPrices = variant.customPrices + CustomPriceFormState())
+                variant.copy(customPrices = variant.customPrices + cp)
             } else {
                 variant
             }
         }
+        return cp
     }
 
     fun updateCustomPriceCustomer(variantId: String, customPriceId: String, customer: CustomerEntity?) {

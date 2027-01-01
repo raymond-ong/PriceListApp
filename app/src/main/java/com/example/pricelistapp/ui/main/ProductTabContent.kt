@@ -1,6 +1,11 @@
 package com.example.pricelistapp.ui.main
 
 import android.widget.Toast
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -273,6 +278,7 @@ fun ProductTabContent(
         }
 
         val listState = rememberLazyListState()
+        var scrollToId by remember { mutableStateOf<String?>(null) }
 
         Box(
             modifier = Modifier
@@ -739,7 +745,22 @@ fun ProductTabContent(
                 if (isEditing) {
                     items(editedVariants) { variantState ->
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coordinates ->
+                                    if (scrollToId == variantState.id) {
+                                        val localY = coordinates.positionInParent().y
+                                        if (localY > 0f) {
+                                            coroutineScope.launch {
+                                                listState.animateScrollBy(
+                                                    value = localY,
+                                                    animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+                                                )
+                                            }
+                                        }
+                                        scrollToId = null
+                                    }
+                                },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                         ) {
                             Column(
@@ -813,7 +834,22 @@ fun ProductTabContent(
                                     Text("Custom Prices", style = MaterialTheme.typography.labelMedium)
                                     variantState.customPrices.forEach { cp ->
                                         Card(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onGloballyPositioned { coordinates ->
+                                                    if (scrollToId == cp.id) {
+                                                        val localY = coordinates.positionInParent().y
+                                                        if (localY > 0f) {
+                                                            coroutineScope.launch {
+                                                                listState.animateScrollBy(
+                                                                    value = localY,
+                                                                    animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+                                                                )
+                                                            }
+                                                        }
+                                                        scrollToId = null
+                                                    }
+                                                },
                                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                                         ) {
                                             Column(
@@ -906,11 +942,13 @@ fun ProductTabContent(
 
                                 TextButton(
                                     onClick = {
+                                        val newCp = EditCustomPriceState()
                                         editedVariants = editedVariants.map { v ->
                                             if (v.id == variantState.id) {
-                                                v.copy(customPrices = v.customPrices + EditCustomPriceState())
+                                                v.copy(customPrices = v.customPrices + newCp)
                                             } else v
                                         }
+                                        scrollToId = newCp.id
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -921,7 +959,7 @@ fun ProductTabContent(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Add Custom Price", color = greenColor)
+                                    Text("Add Special Customer Price", color = greenColor)
                                 }
                             }
                         }
@@ -935,7 +973,9 @@ fun ProductTabContent(
                         ) {
                             TextButton(
                                 onClick = {
-                                    editedVariants = editedVariants + EditVariantState()
+                                    val newVariant = EditVariantState()
+                                    editedVariants = editedVariants + newVariant
+                                    scrollToId = newVariant.id
                                 },
                                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
                             ) {

@@ -21,6 +21,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import com.example.pricelistapp.data.local.CategoryEntity
 import com.example.pricelistapp.data.local.CustomerEntity
 import com.example.pricelistapp.data.local.SupplierEntity
@@ -75,10 +79,13 @@ fun AddTabContent(
 
     val greenColor = Color(0xFF2E7D32)
 
+    val scrollState = rememberScrollState()
+    var scrollToId by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -217,7 +224,22 @@ fun AddTabContent(
 
         viewModel.variants.forEachIndexed { index, variant ->
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coordinates ->
+                        if (scrollToId == variant.id) {
+                            val y = coordinates.positionInParent().y + scrollState.value
+                            if (y > scrollState.value) {
+                                coroutineScope.launch {
+                                    scrollState.animateScrollTo(
+                                        value = y.toInt(),
+                                        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+                                    )
+                                }
+                            }
+                            scrollToId = null
+                        }
+                    },
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(
@@ -286,7 +308,22 @@ fun AddTabContent(
                         Text("Custom Prices", style = MaterialTheme.typography.labelMedium)
                         variant.customPrices.forEach { cp ->
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coordinates ->
+                                        if (scrollToId == cp.id) {
+                                            val y = coordinates.positionInParent().y + scrollState.value
+                                            if (y > scrollState.value) {
+                                                coroutineScope.launch {
+                                                    scrollState.animateScrollTo(
+                                                        value = y.toInt(),
+                                                        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+                                                    )
+                                                }
+                                            }
+                                            scrollToId = null
+                                        }
+                                    },
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
                                 Column(
@@ -368,7 +405,10 @@ fun AddTabContent(
 
                     // e. Add Custom Price link/button with green plus icon
                     TextButton(
-                        onClick = { viewModel.addCustomPrice(variant.id) },
+                        onClick = {
+                            val newCp = viewModel.addCustomPrice(variant.id)
+                            scrollToId = newCp.id
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
@@ -378,7 +418,7 @@ fun AddTabContent(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Custom Price", color = greenColor)
+                        Text("Add Special Customer Price", color = greenColor)
                     }
                 }
             }
@@ -389,7 +429,10 @@ fun AddTabContent(
             horizontalArrangement = Arrangement.Start
         ) {
             TextButton(
-                onClick = { viewModel.addVariant() },
+                onClick = {
+                    val newVariant = viewModel.addVariant()
+                    scrollToId = newVariant.id
+                },
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
             ) {
                 Icon(
