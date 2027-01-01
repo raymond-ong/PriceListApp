@@ -543,7 +543,7 @@ fun MainScreen(
                                 user = user,
                                 currentRole = currentRole,
                                 onSaveSuccess = {
-                                    selectedTab = MainTab.BROWSE
+                                    selectedTab = MainTab.SEARCH
                                 }
                             )
                             MainTab.SETTINGS -> SettingsTabContent(

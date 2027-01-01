@@ -655,3 +655,60 @@ Can you decrease the padding of each tab? The line at the bottom is so much wide
 I would like some modification on the Product Card List. Now, it is only showing the price of the first variant.
 I want all the variants to be shown, along with the variant name. You can decide how to layout the card to fit the Supplier Price, Selling Price and Variant Name.
 Please make the UI more compact so that more info can be seen. Compact meaning lessen the padding and margins.
+
+
+[23]
+I found an issue with the Download and Conflict.
+These are my steps to reproduce the issue:
+Assuming Client and Master devices are both starting with empty Products Table.
+1. [Master Device - Phone] Create 2 new Products
+2. [Client Device - Tablet] Download
+-> The 2 Products are added to the client device
+3. [Client Device - Tablet] Update 1st product (e.g. price of a variant, or add a Note)
+4. [Master Device - Phone] Update 1st product (e.g. price of a variant)
+5. [Client Device - Tablet] Download
+Expected Result: There should be a conflict popup during Download
+Actual Result: Client Device says there is no Product to be downloaded
+
+
+
+I also want to fix the workflow in resolving conflict.
+-> If there are 5 candidates to be downloaded or uploaded, and 4 products do not have any conflict, please push through with the upload or download of the 4 products first, then inform the user that there is a conflict with 1 product.
+-> Right now, 
+
+----------------
+[24]
+I am testing the the upload functionality. These are my steps:
+1. [Master] Creates 2 products
+2. [Client] Downloads 2 products
+3. [Client] Updates Product #2
+- Variant 1 supplier and selling price
+- Variant 2 supplier and selling price 
+
+4. [Client] Uploads changes
+Expected Result:
+There should be no conflict since the master device did not update the product.
+
+Actual Result:
+Conflicts reported, and the conflict summary is misleading or wrong:
+[Master Device Column]
+- Variant 1 supplier and selling price: None
+- Variant 2 supplier and selling price: None 
+
+[Client Device Column]
+- It correctly lists the supplier and selling price for Variant 1 and 2
+
+For the fixing, are you able to fix the issue without adding a new field into the DB, or into the Action (TCP) JSON?
+I would imagine that the conflict resolution mechanism also needs to keep track of the previous last update date of the product after the client makes local modification. But feel free to fix the issue any way that is needed.
+
+
+[25] Unit Test
+Please generate unit test code for Download Scenarios.
+You don't need to run the unit tests first. Just generate the test functions first.
+I am not sure if you need to refactor the code to make them unit testable.
+Test Cases must include:
+- Downloads without conflicts
+- Downloads with conflicts
+- Please generate test cases wherein only 1 field changed, vs many fields changed. Please make sure all fields are accounted for, including Notes and Special Customer Prices. Although I think you must focus on Variant Prices.
+- Please make sure to test all scenarios like Taking Server Version, Taking Client Version or Not taking any action.
+- I think the primary focus of the unit test is conflict related. Please make sure to check the string outputs of the conflict summary string. I expect only pertinent fields that have conflict to be reported.
