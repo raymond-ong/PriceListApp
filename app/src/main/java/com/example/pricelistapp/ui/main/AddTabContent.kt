@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import com.example.pricelistapp.ui.util.MarkupLabel
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import com.example.pricelistapp.data.local.CategoryEntity
@@ -45,6 +46,38 @@ fun matchesFuzzy(query: String, text: String): Boolean {
         }
     }
     return qIdx == q.length
+}
+
+@Composable
+fun MarkupLabel(
+    markup: Double?,
+    modifier: Modifier = Modifier
+) {
+    if (markup == null) return
+    val isLower = markup < 0
+    val icon = if (isLower) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward
+    val color = if (isLower) MaterialTheme.colorScheme.error else Color(0xFF2E7D32)
+    val text = String.format(java.util.Locale.getDefault(), "%.2f%%", markup * 100)
+    val prefix = if (markup > 0) "+" else ""
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = "Markup: $prefix$text",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            color = color
+        )
+    }
 }
 
 @Composable
@@ -303,6 +336,11 @@ fun AddTabContent(
                         singleLine = true
                     )
 
+                    val sup = variant.supplierPrice.toDoubleOrNull() ?: 0.0
+                    val sell = variant.sellingPrice.toDoubleOrNull() ?: 0.0
+                    val variantMarkup = if (sup > 0.0) (sell - sup) / sup else null
+                    MarkupLabel(markup = variantMarkup)
+
                     // Custom Prices Section inside Variant (Customer Dropdown + Price)
                     if (variant.customPrices.isNotEmpty()) {
                         Text("Custom Prices", style = MaterialTheme.typography.labelMedium)
@@ -398,6 +436,11 @@ fun AddTabContent(
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         singleLine = true
                                     )
+
+                                    val sup = variant.supplierPrice.toDoubleOrNull() ?: 0.0
+                                    val cpPrc = cp.price.toDoubleOrNull() ?: 0.0
+                                    val cpMarkup = if (sup > 0.0) (cpPrc - sup) / sup else null
+                                    MarkupLabel(markup = cpMarkup)
                                 }
                             }
                         }

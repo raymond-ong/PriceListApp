@@ -50,10 +50,14 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.*
 
+import androidx.compose.ui.focus.onFocusChanged
+import com.example.pricelistapp.ui.util.MarkupLabel
+
 data class EditCustomPriceState(
     val id: String = java.util.UUID.randomUUID().toString(),
     val customer: CustomerEntity? = null,
-    val price: String = ""
+    val price: String = "",
+    val markup: Double? = null
 )
 
 data class EditVariantState(
@@ -62,7 +66,8 @@ data class EditVariantState(
     val variantName: String = "",
     val supplierPrice: String = "",
     val sellingPrice: String = "",
-    val customPrices: List<EditCustomPriceState> = emptyList()
+    val customPrices: List<EditCustomPriceState> = emptyList(),
+    val markup: Double? = null
 )
 
 @Composable
@@ -193,16 +198,21 @@ fun ProductTabContent(
                             }
                         }
                     }
+                    val vSup = v.supplierPrice
+                    val vSell = v.sellingPrice
+                    val m = if (vSup > 0.0) (vSell - vSup) / vSup else null
                     val cpStates = latestCustPrices.map { (custId, prc) ->
                         val cust = productDao.getCustomerById(custId)
-                        EditCustomPriceState(customer = cust, price = prc.toString())
+                        val cpM = if (vSup > 0.0) (prc - vSup) / vSup else null
+                        EditCustomPriceState(customer = cust, price = prc.toString(), markup = cpM)
                     }
                     EditVariantState(
                         variantId = v.id,
                         variantName = v.name,
                         supplierPrice = v.supplierPrice.toString(),
                         sellingPrice = v.sellingPrice.toString(),
-                        customPrices = cpStates
+                        customPrices = cpStates,
+                        markup = m
                     )
                 }
                 withContext(Dispatchers.Main) {
@@ -829,6 +839,11 @@ fun ProductTabContent(
                                     singleLine = true
                                 )
 
+                                val sup = variantState.supplierPrice.toDoubleOrNull() ?: 0.0
+                                val sell = variantState.sellingPrice.toDoubleOrNull() ?: 0.0
+                                val currentMarkup = if (sup > 0.0) (sell - sup) / sup else null
+                                MarkupLabel(markup = currentMarkup)
+
                                 // Custom Prices Section
                                 if (variantState.customPrices.isNotEmpty()) {
                                     Text("Custom Prices", style = MaterialTheme.typography.labelMedium)
@@ -935,6 +950,11 @@ fun ProductTabContent(
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                                     singleLine = true
                                                 )
+
+                                                val sup = variantState.supplierPrice.toDoubleOrNull() ?: 0.0
+                                                val prc = cp.price.toDoubleOrNull() ?: 0.0
+                                                val currentCpMarkup = if (sup > 0.0) (prc - sup) / sup else null
+                                                MarkupLabel(markup = currentCpMarkup)
                                             }
                                         }
                                     }
@@ -2543,6 +2563,9 @@ fun VariantDetailCard(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.tertiary
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val defaultMarkup = if (variant.supplierPrice > 0.0) (variant.sellingPrice - variant.supplierPrice) / variant.supplierPrice else null
+                            MarkupLabel(markup = defaultMarkup)
                         }
 
                         IconButton(onClick = onShowSellingHistory) {
@@ -2605,6 +2628,9 @@ fun VariantDetailCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.tertiary
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val defaultMarkup = if (variant.supplierPrice > 0.0) (variant.sellingPrice - variant.supplierPrice) / variant.supplierPrice else null
+                        MarkupLabel(markup = defaultMarkup)
                     }
 
                     IconButton(onClick = onShowSellingHistory) {
@@ -2648,6 +2674,9 @@ fun VariantDetailCard(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.secondary
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val cpMarkup = if (variant.supplierPrice > 0.0) (price - variant.supplierPrice) / variant.supplierPrice else null
+                            MarkupLabel(markup = cpMarkup)
                         }
 
                         IconButton(onClick = { onShowCustomerPriceHistory(variant.id, custId, custName) }) {
