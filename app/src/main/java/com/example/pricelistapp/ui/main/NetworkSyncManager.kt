@@ -399,8 +399,9 @@ class NetworkSyncManager(private val context: Context) {
             val id = pObj.getString("id")
             val isDeleted = pObj.optInt("isDeleted", 0)
             val clientLastUpdate = pObj.optLong("lastUpdateDate", 0L)
+            val clientBaseUpdate = pObj.optLong("baseLastUpdateDate", clientLastUpdate)
             val existingP = prodDao.getAllProductsRaw().find { it.id == id }
-            if (existingP != null && clientLastUpdate != 0L && existingP.lastUpdateDate != 0L && existingP.lastUpdateDate != clientLastUpdate) {
+            if (existingP != null && clientBaseUpdate != 0L && existingP.lastUpdateDate != 0L && existingP.lastUpdateDate > clientBaseUpdate) {
                 val masterPObj = serializeProduct(db, existingP.id) ?: JSONObject().apply {
                     put("id", existingP.id)
                     put("name", existingP.name)
@@ -487,8 +488,9 @@ class NetworkSyncManager(private val context: Context) {
             val id = cObj.getString("id")
             val isDeleted = cObj.optInt("isDeleted", 0)
             val clientLastUpdate = cObj.optLong("lastUpdateDate", 0L)
+            val clientBaseUpdate = cObj.optLong("baseLastUpdateDate", clientLastUpdate)
             val existingC = custsArrRaw(custDao, id)
-            if (existingC != null && clientLastUpdate != 0L && existingC.lastUpdateDate != 0L && existingC.lastUpdateDate != clientLastUpdate) {
+            if (existingC != null && clientBaseUpdate != 0L && existingC.lastUpdateDate != 0L && existingC.lastUpdateDate > clientBaseUpdate) {
                 val masterCObj = JSONObject().apply {
                     put("id", existingC.id)
                     put("name", existingC.name)
@@ -523,8 +525,9 @@ class NetworkSyncManager(private val context: Context) {
             val id = sObj.getString("id")
             val isDeleted = sObj.optInt("isDeleted", 0)
             val clientLastUpdate = sObj.optLong("lastUpdateDate", 0L)
+            val clientBaseUpdate = sObj.optLong("baseLastUpdateDate", clientLastUpdate)
             val existingS = suppsArrRaw(suppDao, id)
-            if (existingS != null && clientLastUpdate != 0L && existingS.lastUpdateDate != 0L && existingS.lastUpdateDate != clientLastUpdate) {
+            if (existingS != null && clientBaseUpdate != 0L && existingS.lastUpdateDate != 0L && existingS.lastUpdateDate > clientBaseUpdate) {
                 val masterSObj = JSONObject().apply {
                     put("id", existingS.id)
                     put("name", existingS.name)

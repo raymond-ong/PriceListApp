@@ -1616,6 +1616,42 @@ fun SettingsTabContent(
                                             showUploadDialog = false
                                         } else if (result == "OK_WITH_CONFLICTS") {
                                             val conflictsObj = respObj.optJSONObject("conflicts") ?: JSONObject()
+                                            
+                                            val prodConfArr = conflictsObj.optJSONArray("products") ?: JSONArray()
+                                            val conflictProdIds = mutableSetOf<String>()
+                                            for (i in 0 until prodConfArr.length()) {
+                                                conflictProdIds.add(prodConfArr.getJSONObject(i).getString("id"))
+                                            }
+
+                                            val custConfArr = conflictsObj.optJSONArray("customers") ?: JSONArray()
+                                            val conflictCustIds = mutableSetOf<String>()
+                                            for (i in 0 until custConfArr.length()) {
+                                                conflictCustIds.add(custConfArr.getJSONObject(i).getString("id"))
+                                            }
+
+                                            val suppConfArr = conflictsObj.optJSONArray("suppliers") ?: JSONArray()
+                                            val conflictSuppIds = mutableSetOf<String>()
+                                            for (i in 0 until suppConfArr.length()) {
+                                                conflictSuppIds.add(suppConfArr.getJSONObject(i).getString("id"))
+                                            }
+
+                                            for (pwv in prods) {
+                                                if (!conflictProdIds.contains(pwv.product.id)) {
+                                                    db.productDao().insertProduct(pwv.product.copy(localChanges = false))
+                                                }
+                                            }
+                                            for (c in custs) {
+                                                if (!conflictCustIds.contains(c.id)) {
+                                                    db.customerDao().insertCustomer(c.copy(localChanges = false))
+                                                }
+                                            }
+                                            for (s in supps) {
+                                                if (!conflictSuppIds.contains(s.id)) {
+                                                    db.supplierDao().insertSupplier(s.copy(localChanges = false))
+                                                }
+                                            }
+                                            refreshLocalChangesCount()
+
                                             val conflicts = parseUploadConflicts(context, conflictsObj)
                                             uploadConflicts = conflicts
                                             conflictPage = 1
