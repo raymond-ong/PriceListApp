@@ -2086,7 +2086,9 @@ suspend fun processDownloadResult(context: android.content.Context, resultData: 
         } else {
             if (localP.localChanges) {
                 val localVariants = prodDao.getAllVariantsRaw().filter { it.productId == localP.id }
-                val localObj = buildProductConflictObj(localP, localVariants)
+                val localNotes = prodDao.getNotesForProduct(localP.id)
+                val localCustHists = localVariants.flatMap { v -> prodDao.getCustomerPriceHistoryForVariant(v.id) }
+                val localObj = buildProductConflictObj(localP, localVariants, localNotes, localCustHists)
                 val serverObj = buildServerProductConflictObj(sObj)
                 val diffs = computeJsonDiffs(serverObj, localObj)
                 conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
@@ -2222,7 +2224,9 @@ suspend fun parseUploadConflicts(context: android.content.Context, conflictsObj:
         val localP = db.productDao().getAllProductsRaw().find { it.id == id }
         if (localP != null) {
             val localVariants = db.productDao().getAllVariantsRaw().filter { it.productId == localP.id }
-            val localObj = buildProductConflictObj(localP, localVariants)
+            val localNotes = db.productDao().getNotesForProduct(localP.id)
+            val localCustHists = localVariants.flatMap { v -> db.productDao().getCustomerPriceHistoryForVariant(v.id) }
+            val localObj = buildProductConflictObj(localP, localVariants, localNotes, localCustHists)
             val serverObj = buildServerProductConflictObj(sObj)
             val diffs = computeJsonDiffs(serverObj, localObj)
             conflicts.add(ConflictItem("product", id, localP.name, localObj, sObj, diffs))
@@ -2258,15 +2262,30 @@ suspend fun parseUploadConflicts(context: android.content.Context, conflictsObj:
     conflicts
 }
 
-fun buildProductConflictObj(prod: ProductEntity, variants: List<ProductVariantEntity>): JSONObject {
+fun buildProductConflictObj(
+    prod: ProductEntity, 
+    variants: List<ProductVariantEntity>,
+    notes: List<ProductNoteEntity> = emptyList(),
+    custHists: List<CustomerPriceHistEntity> = emptyList()
+): JSONObject {
     val df = java.text.DecimalFormat("#,##0.00")
     return JSONObject().apply {
         put("name", prod.name)
         put("description", prod.description ?: "")
         put("isDeleted", if (prod.isDeleted == 1) "Deleted" else "0")
+
+        val noteTexts = notes.map { it.notes }.sorted().joinToString("; ")
+        put("Notes", noteTexts.ifBlank { "(none)" })
+
         for (v in variants) {
             put("${v.name} - Supplier Price", "₱${df.format(v.supplierPrice)}")
             put("${v.name} - Selling Price", "₱${df.format(v.sellingPrice)}")
+
+            val vCustHists = custHists.filter { it.variantId == v.id && it.isDeleted == 0 }
+            for (ch in vCustHists.sortedBy { it.customerId ?: "" }) {
+                val custLabel = if (ch.customerId != null) "Customer ${ch.customerId}" else "Default"
+                put("${v.name} - Special Price ($custLabel)", "₱${df.format(ch.price)}")
+            }
         }
     }
 }
@@ -2277,15 +2296,53 @@ fun buildServerProductConflictObj(sObj: JSONObject): JSONObject {
     res.put("name", sObj.optString("name", ""))
     res.put("description", sObj.optString("description", ""))
     res.put("isDeleted", if (sObj.optInt("isDeleted", 0) == 1) "Deleted" else "0")
+
+    val notesArr = sObj.optJSONArray("productNotes") ?: JSONArray()
+    val noteTexts = mutableListOf<String>()
+    for (i in 0 until notesArr.length()) {
+        val nObj = notesArr.optJSONObject(i)
+        if (nObj != null) {
+            noteTexts.add(nObj.optString("notes", ""))
+        }
+    }
+    val noteStr = noteTexts.sorted().joinToString("; ")
+    res.put("Notes", noteStr.ifBlank { "(none)" })
+
     val vArr = sObj.optJSONArray("variants") ?: JSONArray()
+    val variantIdToName = mutableMapOf<String, String>()
     for (i in 0 until vArr.length()) {
         val vObj = vArr.optJSONObject(i) ?: continue
+        val vId = vObj.optString("id", "")
         val vName = vObj.optString("name", "Variant")
+        if (vId.isNotBlank()) {
+            variantIdToName[vId] = vName
+        }
         val supPrice = vObj.optDouble("supplierPrice", 0.0)
         val sellPrice = vObj.optDouble("sellingPrice", 0.0)
         res.put("$vName - Supplier Price", "₱${df.format(supPrice)}")
         res.put("$vName - Selling Price", "₱${df.format(sellPrice)}")
     }
+
+    val custHistArr = sObj.optJSONArray("customerPriceHist") ?: JSONArray()
+    val custHistsByVariant = mutableMapOf<String, MutableList<JSONObject>>()
+    for (i in 0 until custHistArr.length()) {
+        val chObj = custHistArr.optJSONObject(i) ?: continue
+        if (chObj.optInt("isDeleted", 0) == 0) {
+            val vId = chObj.optString("variantId", "")
+            custHistsByVariant.getOrPut(vId) { mutableListOf() }.add(chObj)
+        }
+    }
+
+    for ((vId, chList) in custHistsByVariant) {
+        val vName = variantIdToName[vId] ?: "Variant"
+        for (chObj in chList.sortedBy { item -> if (item.has("customerId") && !item.isNull("customerId")) item.getString("customerId") else "" }) {
+            val custId = if (chObj.has("customerId") && !chObj.isNull("customerId")) chObj.getString("customerId") else null
+            val custLabel = if (custId != null) "Customer $custId" else "Default"
+            val price = chObj.optDouble("price", 0.0)
+            res.put("$vName - Special Price ($custLabel)", "₱${df.format(price)}")
+        }
+    }
+
     return res
 }
 
